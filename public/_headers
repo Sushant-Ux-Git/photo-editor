@@ -1,3 +1,13 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-OTz5rnEcmP9yM0xyRUuRswj5ORX0cKW5lPfrheUmRCw=' 'sha256-hrXgEGOjQ/CNJ84ST8chTtaUjlfnSt3b0IKS9zuGZYo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=(), midi=(), serial=(), display-capture=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+  X-Permitted-Cross-Domain-Policies: none
+
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
@@ -5,6 +15,9 @@
   Cache-Control: public, max-age=0, must-revalidate
 
 /metadata.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/metadata
   Cache-Control: public, max-age=0, must-revalidate
 
 /sw.js

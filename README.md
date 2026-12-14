@@ -328,6 +328,37 @@ to open the current editor photo.
 `HTTPS` on `*.pages.dev` is what unlocks the camera scanner, the service worker
 and the installable PWA. No custom domain is configured yet.
 
+## Security
+
+The site is a static client: there is no backend, no account system, no
+analytics and no third-party origin. Every import in `src` is relative,
+`dependencies` is empty, and the bundles contain only this project's code.
+
+- **No secrets ship to the browser.** Nothing in the repository matches a
+  credential pattern, so there is nothing to leak through view-source, DevTools
+  or the network panel. No source maps are emitted.
+- **No HTML-injection sinks.** There is no `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `document.write`, `eval` or `new Function` anywhere in
+  `src` or `dist`, so imported project files, EXIF strings and filenames cannot
+  become markup.
+- **Photos stay local.** Imports, edits and exports run in canvas, IndexedDB and
+  blob URLs. A production load makes six same-origin `GET` requests and no
+  cross-origin request; no cookies are set.
+- **Headers** in `public/_headers`: a Content-Security-Policy
+  (`default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`,
+  `base-uri 'none'`), HSTS, `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin` and
+  a Permissions-Policy that allows only the camera.
+- `script-src` allows the two pre-paint theme scripts by SHA-256 hash, not
+  `'unsafe-inline'`. **If you edit either inline `<script>` in `index.html` or
+  `metadata.html`, recompute both hashes** or the browser blocks that script and
+  the page flashes the wrong theme. `style-src` still needs `'unsafe-inline'`
+  because the editor sets inline styles from script.
+- Unknown paths return the app shell rather than a directory listing, so stray
+  files such as `_headers` or `.env` are never served.
+- Cloudflare Pages preview deployments (`<branch>.<project>.pages.dev`) are
+  public URLs; the content is the same public app.
+
 ## Not yet
 
 The rest of the M3 roadmap: signature maker, PWA share target, Nepal/South Asia

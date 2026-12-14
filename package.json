@@ -1,0 +1,31 @@
+{
+  "name": "photo-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Original mobile-style photo editor prototype",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "deploy": "node node_modules/vite/bin/vite.js build && node node_modules/wrangler/bin/wrangler.js pages deploy dist --project-name photo-editor-m3 --branch main",
+    "test": "vitest run",
+    "verify": "node scripts/verify-m1.mjs",
+    "verify:theme": "node scripts/verify-theme.mjs",
+    "verify:scroll": "node scripts/verify-scroll.mjs",
+    "verify:effects": "node scripts/verify-effects.mjs",
+    "verify:offline": "node scripts/verify-offline.mjs",
+    "verify:ui": "node scripts/verify-ui.mjs",
+    "verify:camera": "node scripts/verify-camera.mjs",
+    "verify:compare": "node scripts/verify-compare.mjs",
+    "verify:metadata": "node scripts/verify-metadata.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}

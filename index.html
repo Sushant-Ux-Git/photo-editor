@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Photo Editor - M3</title>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#14161a" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <script>
+      // Resolve the theme before first paint so a light-mode user never sees a
+      // dark flash. app.ts takes over once the module loads.
+      (function () {
+        try {
+          var choice = localStorage.getItem("photo-editor:theme") || "system";
+          var prefersLight =
+            window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+          var theme =
+            choice === "light" || choice === "dark"
+              ? choice
+              : prefersLight
+                ? "light"
+                : "dark";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (error) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="toolbar-top">
+        <strong class="brand">Photo Editor <span class="tag">M3</span></strong>
+        <div class="toolbar-top-right">
+          <span
+            id="offlineBadge"
+            class="badge"
+            role="status"
+            aria-live="polite"
+            title="This app can reopen without a network connection"
+            hidden
+          >
+            Offline ready
+          </span>
+          <select id="theme" aria-label="Theme" title="Theme">
+            <option value="system">System</option>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+          <button
+            id="shortcutsBtn"
+            class="icon-btn"
+            type="button"
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            ?
+          </button>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <div class="group">
+          <button id="import" type="button" class="primary" title="Import an image or project (Ctrl+O, or drop a file)">
+            Import
+          </button>
+          <input id="file" type="file" accept="image/*,.json,application/json" hidden />
+          <button id="export" type="button" class="accent-outline" title="Choose format and resolution, then export">
+            <span class="btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v12" />
+                <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+                <path d="M4.5 20.5h15" />
+              </svg>
+            </span>
+            <span class="btn-label">Export</span>
+          </button>
+          <button
+            id="cameraScan"
+            type="button"
+            class="accent-outline camera-btn"
+            title="Scan a document with the camera"
+            aria-label="Scan a document with the camera"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <path
+                d="M4 8.25h3.1l1.4-2.1h7l1.4 2.1H20a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8.5a1 1 0 0 1 1-1Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+              <circle cx="12" cy="13.1" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7" />
+            </svg>
+            <span class="btn-label">Scan</span>
+          </button>
+        </div>
+        <div class="group history-actions">
+          <button id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">
+            <span class="btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 7 4.5 11.5 9 16" />
+                <path d="M4.5 11.5H15a4.5 4.5 0 0 1 0 9h-2" />
+              </svg>
+            </span>
+            <span class="btn-label">Undo</span>
+          </button>
+          <button id="redo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+            <span class="btn-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m15 7 4.5 4.5L15 16" />
+                <path d="M19.5 11.5H9a4.5 4.5 0 0 0 0 9h2" />
+              </svg>
+            </span>
+            <span class="btn-label">Redo</span>
+          </button>
+        </div>
+        <details class="menu" id="projectMenu">
+          <summary class="menu-trigger" title="Project actions" aria-label="Project actions">
+            <span class="btn-icon" aria-hidden="true">⋯</span><span class="btn-label">More</span>
+          </summary>
+          <div class="menu-panel" role="menu" aria-label="Project actions">
+            <button id="save" type="button" role="menuitem" title="Download the project file (Ctrl+S)">
+              Save project
+            </button>
+            <button id="reset" type="button" role="menuitem" title="Clear every edit (undoable)">
+              Reset edits
+            </button>
+            <button id="menuScan" type="button" role="menuitem" title="Scan a document with the camera">
+              Document scanner
+            </button>
+            <button
+              id="compareOpen"
+              type="button"
+              role="menuitem"
+              title="Make a before/after video or GIF"
+              disabled
+            >
+              Before / after video…
+            </button>
+            <a
+              id="metadataOpen"
+              class="menu-link"
+              href="/metadata.html?from=editor"
+              role="menuitem"
+              title="Check the current photo for location, camera and date metadata"
+            >
+              Metadata cleaner <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-wrap">
+        <div class="stage" id="stage">
+          <canvas id="view"></canvas>
+          <canvas id="overlay"></canvas>
+          <button
+            id="removeImage"
+            class="stage-remove"
+            type="button"
+            title="Remove image (asks for confirmation)"
+            aria-label="Remove image"
+            hidden
+          >
+            ×
+          </button>
+          <div class="empty" id="empty">
+            <div class="empty-card">
+              <strong>No image yet</strong>
+              <span>Drag &amp; drop a photo, or</span>
+              <button id="emptyImport" type="button">Import image</button>
+              <small>PNG, JPEG, WebP · or a .photo.json project</small>
+            </div>
+          </div>
+        </div>
+        <p class="status" id="status">No image loaded</p>
+      </section>
+
+      <aside class="panel">
+        <!-- All six tools stay visible in one tray, so switching tools is a
+             single tap. The tray scrolls with the panel instead of sticking. -->
+        <section class="tabs" id="tabs" aria-label="Editing tools">
+          <div class="tool-head">
+            <span class="tool-eyebrow">Editing tools</span>
+          </div>
+          <div class="tool-list" role="tablist" aria-label="Editing tools">
+            <button id="tab-adjust" role="tab" type="button" aria-selected="true" aria-controls="panel-adjust" tabindex="0">
+              <span class="tool-name">Adjust</span>
+              <small>Light, colour and detail</small>
+            </button>
+            <button id="tab-colour" role="tab" type="button" aria-selected="false" aria-controls="panel-colour" tabindex="-1">
+              <span class="tool-name">Colour</span>
+              <small>Curves, HSL, balance</small>
+            </button>
+            <button id="tab-filters" role="tab" type="button" aria-selected="false" aria-controls="panel-filters" tabindex="-1">
+              <span class="tool-name">Looks</span>
+              <small>Presets and saved looks</small>
+            </button>
+            <button id="tab-transform" role="tab" type="button" aria-selected="false" aria-controls="panel-transform" tabindex="-1">
+              <span class="tool-name">Transform</span>
+              <small>Rotate, flip and crop</small>
+            </button>
+            <button id="tab-effects" role="tab" type="button" aria-selected="false" aria-controls="panel-effects" tabindex="-1">
+              <span class="tool-name">Effects</span>
+              <small>Warp, wobble, enhance</small>
+            </button>
+            <button id="tab-mask" role="tab" type="button" aria-selected="false" aria-controls="panel-mask" tabindex="-1">
+              <span class="tool-name">Mask</span>
+              <small>Brush and gradients</small>
+            </button>
+          </div>
+        </section>
+
+        <section id="panel-adjust" role="tabpanel" aria-labelledby="tab-adjust">
+          <div id="adjustments" class="tool-sections"></div>
+          <p class="hint">Open a group to show its controls. Every change is undoable.</p>
+        </section>
+
+        <section id="panel-colour" role="tabpanel" aria-labelledby="tab-colour" hidden>
+          <details class="section tool-section" open>
+            <summary>Curves</summary>
+            <div class="section-body">
+              <div class="curve-channels" id="curveChannels" role="group" aria-label="Curve channel">
+                <button type="button" data-channel="rgb" aria-pressed="true">RGB</button>
+                <button type="button" data-channel="r" aria-pressed="false">R</button>
+                <button type="button" data-channel="g" aria-pressed="false">G</button>
+                <button type="button" data-channel="b" aria-pressed="false">B</button>
+              </div>
+              <canvas id="curveCanvas" class="curve-canvas" width="264" height="150" aria-label="Tone curve editor"></canvas>
+              <div class="row compact">
+                <span class="hint inline">Drag points · double-click to remove</span>
+                <button id="curveReset" type="button" class="mini">Reset</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="section tool-section">
+            <summary>HSL mix</summary>
+            <div class="section-body">
+              <div class="row">
+                <label for="hslBand">Band</label>
+                <select id="hslBand"></select>
+              </div>
+              <div class="sliders" id="hslSliders"></div>
+            </div>
+          </details>
+
+          <details class="section tool-section">
+            <summary>Colour balance</summary>
+            <div class="section-body">
+              <div class="row">
+                <label for="balanceRange">Range</label>
+                <select id="balanceRange">
+                  <option value="shadows">Shadows</option>
+                  <option value="midtones" selected>Midtones</option>
+                  <option value="highlights">Highlights</option>
+                </select>
+              </div>
+              <div class="sliders" id="balanceSliders"></div>
+              <label class="check-row">
+                <input type="checkbox" id="balPreserve" />
+                <span>Preserve luminosity</span>
+              </label>
+            </div>
+          </details>
+
+          <details class="section tool-section">
+            <summary>LUT</summary>
+            <div class="section-body">
+              <div class="grid">
+                <button id="lutImport" type="button" title="Import a .cube LUT">Import .cube…</button>
+                <button id="lutRemove" type="button" disabled title="Remove the active LUT">Remove LUT</button>
+              </div>
+              <input id="lutFile" type="file" accept=".cube,text/plain" hidden />
+              <p class="hint" id="lutName">No LUT loaded — user-supplied .cube only.</p>
+              <div class="slider" id="lutStrengthWrap" hidden>
+                <label for="lutStrength">Strength <output id="lutStrengthOut">100%</output></label>
+                <input id="lutStrength" type="range" min="0" max="100" step="5" value="100" />
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section id="panel-filters" role="tabpanel" aria-labelledby="tab-filters" hidden>
+          <h2>Built-in looks</h2>
+          <div id="filters" class="filters"></div>
+          <div class="slider" id="filterIntensityWrap" hidden>
+            <label for="filterIntensity">
+              Intensity <output id="filterIntensityOut">100%</output>
+            </label>
+            <input id="filterIntensity" type="range" min="0" max="100" step="5" value="100" />
+          </div>
+          <details class="section tool-section">
+            <summary>
+              Save current look
+              <span class="section-meta">this browser</span>
+            </summary>
+            <div class="section-body">
+              <div class="look-save">
+                <input id="lookName" type="text" maxlength="24" placeholder="Look name" aria-label="Look name" />
+                <button id="lookSave" type="button">Save</button>
+              </div>
+              <p class="hint">
+                One look at a time — choosing another swaps it. Saved looks keep their
+                colours, curves and HSL mix; they live in this browser.
+              </p>
+            </div>
+          </details>
+        </section>
+
+        <section id="panel-transform" role="tabpanel" aria-labelledby="tab-transform" hidden>
+          <details class="section tool-section" id="rotateSection">
+            <summary>
+              Rotate &amp; flip
+              <span class="section-meta">4 actions</span>
+            </summary>
+            <div class="section-body">
+              <div class="grid">
+                <button id="rotL" type="button" title="Rotate 90° left">Rotate ⟲</button>
+                <button id="rotR" type="button" title="Rotate 90° right">Rotate ⟳</button>
+                <button id="flipH" type="button" title="Mirror horizontally">Flip H</button>
+                <button id="flipV" type="button" title="Mirror vertically">Flip V</button>
+              </div>
+            </div>
+          </details>
+
+          <h2>Crop</h2>
+          <div class="grid">
+            <button id="cropToggle" type="button" title="Start or stop cropping">Crop</button>
+            <button id="cropApply" type="button" disabled>Apply crop</button>
+            <button id="cropCancel" type="button" disabled>Cancel</button>
+          </div>
+          <div class="row">
+            <label for="cropRatio">Aspect</label>
+            <select id="cropRatio" aria-label="Crop aspect ratio" disabled></select>
+          </div>
+          <p class="hint" id="cropHint" hidden>
+            Drag on the image, or pick an aspect ratio to place a centred selection.
+          </p>
+        </section>
+
+        <section id="panel-effects" role="tabpanel" aria-labelledby="tab-effects" hidden>
+          <details class="section tool-section" id="distortionSection" open>
+            <summary>
+              Local distortion
+              <span class="section-meta">spot retouch</span>
+            </summary>
+            <div class="section-body">
+              <div class="row">
+                <label for="distortKind">Effect</label>
+                <select id="distortKind" aria-label="Local distortion effect">
+                  <option value="swirl">Swirl · spiral</option>
+                  <option value="bulge">Bulge / pinch</option>
+                  <option value="ripple">Ripple</option>
+                </select>
+              </div>
+              <div class="grid">
+                <button
+                  id="distortPlace"
+                  type="button"
+                  aria-pressed="false"
+                  title="Click the photo to place the distortion centre"
+                >
+                  Place centre
+                </button>
+                <button id="distortReset" type="button" title="Remove the local distortion (undoable)">
+                  Remove distortion
+                </button>
+              </div>
+              <div id="distort" class="sliders"></div>
+              <p class="hint" id="distortHint">
+                Pick an effect, then adjust the circle with the sliders or drag on
+                the photo after <strong>Place centre</strong>. Radius is relative to
+                the shorter side; Frequency adds rings for Ripple.
+              </p>
+            </div>
+          </details>
+
+          <details class="section tool-section" id="wobbleSection">
+            <summary>
+              Wobble
+              <span class="section-meta">whole image</span>
+            </summary>
+            <div class="section-body">
+              <div id="wobble" class="sliders"></div>
+              <div class="grid">
+                <button id="wobbleReset" type="button" title="Remove the wobble effect (undoable)">
+                  Remove wobble
+                </button>
+              </div>
+              <p class="hint">Ripples rows and columns across the whole photo.</p>
+            </div>
+          </details>
+
+          <details class="section tool-section" id="enhanceSection">
+            <summary>
+              Enhance
+              <span class="section-meta">on-device</span>
+            </summary>
+            <div class="section-body">
+              <div class="slider">
+                <label for="enhanceStrength">
+                  Strength
+                  <output id="enhanceStrengthOut" for="enhanceStrength">60%</output>
+                </label>
+                <input
+                  id="enhanceStrength"
+                  type="range"
+                  min="10"
+                  max="100"
+                  step="5"
+                  value="60"
+                />
+              </div>
+              <div class="grid">
+                <button
+                  id="enhanceApply"
+                  type="button"
+                  title="Open shadows, recover highlights and lift muted colour (undoable)"
+                >
+                  Apply enhance
+                </button>
+                <button
+                  id="enhanceRemove"
+                  type="button"
+                  title="Remove the enhance edit (undoable)"
+                >
+                  Remove enhance
+                </button>
+              </div>
+              <p class="hint">
+                Runs in a Web Worker on ~512 px tiles with OffscreenCanvas, so the
+                editor stays responsive. The default pass is model-free and works
+                offline; a licensed model can use the same worker pipeline.
+              </p>
+            </div>
+          </details>
+
+          <details class="section tool-section" id="modelsSection">
+            <summary>
+              Model files
+              <span class="section-meta">licensed</span>
+            </summary>
+            <div class="section-body">
+              <div class="grid">
+                <button id="modelAdd" type="button" title="Store a model file in this browser">
+                  Add model file…
+                </button>
+                <button id="modelClear" type="button" title="Remove every stored model file">
+                  Clear models
+                </button>
+                <input id="modelFile" type="file" accept=".onnx,.bin,.json" hidden />
+              </div>
+              <p class="hint" id="modelCount">
+                No model files stored. Only add models you are licensed to use.
+              </p>
+            </div>
+          </details>
+        </section>
+
+        <section id="panel-mask" role="tabpanel" aria-labelledby="tab-mask" hidden>
+          <h2>Local adjustment mask</h2>
+          <div class="row">
+            <label for="maskTarget">Editing</label>
+            <select id="maskTarget" aria-label="Edit to mask"></select>
+          </div>
+          <div class="row">
+            <label for="maskTool">Tool</label>
+            <select id="maskTool" aria-label="Mask tool">
+              <option value="off" selected>Off</option>
+              <option value="brush">Brush</option>
+              <option value="linear">Linear gradient</option>
+              <option value="radial">Radial gradient</option>
+            </select>
+          </div>
+          <details class="section tool-section" open>
+            <summary>
+              Brush &amp; gradient settings
+              <span class="section-meta">refine mask</span>
+            </summary>
+            <div class="section-body">
+              <div class="sliders">
+                <div class="slider">
+                  <label for="maskSize">Brush size <output id="maskSizeOut">12%</output></label>
+                  <input id="maskSize" type="range" min="1" max="30" step="1" value="12" />
+                </div>
+                <div class="slider">
+                  <label for="maskHardness">Hardness <output id="maskHardnessOut">50%</output></label>
+                  <input id="maskHardness" type="range" min="0" max="100" step="5" value="50" />
+                </div>
+                <div class="slider">
+                  <label for="maskOpacity">Opacity <output id="maskOpacityOut">70%</output></label>
+                  <input id="maskOpacity" type="range" min="5" max="100" step="5" value="70" />
+                </div>
+              </div>
+              <label class="check-row">
+                <input type="checkbox" id="maskErase" />
+                <span>Erase</span>
+              </label>
+              <div class="grid">
+                <button id="maskInvert" type="button">Invert</button>
+                <button id="maskClear" type="button">Clear mask</button>
+              </div>
+              <label class="check-row">
+                <input type="checkbox" id="maskShow" checked />
+                <span>Show mask overlay</span>
+              </label>
+            </div>
+          </details>
+          <p class="hint">
+            Brush or drag a gradient on the image. The mask applies to the edit
+            chosen above; 1 = full effect, 0 = untouched pixels.
+          </p>
+        </section>
+      </aside>
+    </main>
+
+    <div class="dropzone" id="dropzone" hidden>
+      <div class="dropcard">
+        <strong>Drop to import</strong>
+        <span>Image, .photo.json project, or .cube LUT</span>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+    <dialog id="confirm" class="dialog" aria-labelledby="confirmTitle">
+      <form method="dialog" class="dialog-form">
+        <h2 id="confirmTitle">Confirm</h2>
+        <div id="confirmBody" class="dialog-body"></div>
+        <div class="dialog-actions">
+          <button id="confirmExtra" type="button" class="ghost" hidden>Save project first</button>
+          <span class="spacer"></span>
+          <button id="confirmCancel" value="cancel" class="ghost" formnovalidate>Cancel</button>
+          <button id="confirmOk" value="ok" class="danger" formnovalidate>Confirm</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="shortcuts" class="dialog" aria-labelledby="shortcutsTitle">
+      <form method="dialog" class="dialog-form">
+        <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+        <dl class="keys">
+          <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd>Undo</dd></div>
+          <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></dt><dd>Redo</dd></div>
+          <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Y</kbd></dt><dd>Redo (alternative)</dd></div>
+          <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>O</kbd></dt><dd>Import a file</dd></div>
+          <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>Save project file</dd></div>
+          <div><dt><kbd>Esc</kbd></dt><dd>Cancel crop / stop the mask brush</dd></div>
+          <div><dt><kbd>?</kbd></dt><dd>This help</dd></div>
+        </dl>
+        <p class="hint">
+          You can also drag an image anywhere onto the page to import it. Destructive
+          actions always ask first and list what will be lost.
+        </p>
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button id="shortcutsClose" value="close">Close</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="exportDialog" class="dialog" aria-labelledby="exportTitle">
+      <form method="dialog" class="dialog-form">
+        <h2 id="exportTitle">Export image</h2>
+
+        <fieldset class="choice">
+          <legend>Format</legend>
+          <label class="choice-row">
+            <input type="radio" name="exportFormat" value="image/png" checked />
+            <span>PNG</span>
+            <small>Lossless · best for edits</small>
+          </label>
+          <label class="choice-row">
+            <input type="radio" name="exportFormat" value="image/jpeg" />
+            <span>JPEG</span>
+            <small>Smaller file · photos</small>
+          </label>
+        </fieldset>
+
+        <div class="row">
+          <label for="exportSize">Resolution</label>
+          <select id="exportSize" aria-label="Export resolution"></select>
+        </div>
+
+        <p class="hint" id="exportMeta">—</p>
+
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+          <button id="exportOk" type="button" class="primary">Export</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="cameraDialog" class="dialog camera-dialog" aria-labelledby="cameraTitle">
+      <div class="dialog-form">
+        <div class="camera-title-row">
+          <div>
+            <h2 id="cameraTitle">Scan a document</h2>
+            <p class="hint">
+              Fill the frame with the page. The edges are cropped and the text is sharpened
+              automatically.
+            </p>
+          </div>
+          <button
+            id="cameraClose"
+            type="button"
+            class="icon-btn"
+            title="Close camera"
+            aria-label="Close camera"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="camera-stage" id="cameraStage">
+          <video id="cameraVideo" playsinline autoplay muted aria-label="Camera preview"></video>
+          <canvas id="cameraShot" aria-label="Scanned document preview" hidden></canvas>
+          <div class="camera-message" id="cameraMessage" role="status" aria-live="polite">
+            Starting camera…
+          </div>
+          <div class="camera-processing" id="cameraProcessing" hidden>
+            <span class="camera-spinner" aria-hidden="true"></span>
+            Cropping and enhancing…
+          </div>
+        </div>
+
+        <p class="hint camera-meta" id="cameraMeta" aria-live="polite">
+          Everything runs on this device. If the camera is blocked, use a photo instead.
+        </p>
+
+        <div class="camera-controls" id="cameraLive">
+          <button id="cameraSwitch" type="button" class="ghost" hidden>Switch camera</button>
+          <span class="spacer"></span>
+          <button id="cameraUseFile" type="button" class="ghost">Use a photo</button>
+          <button id="cameraCapture" type="button" class="primary" disabled>Capture</button>
+        </div>
+
+        <div class="camera-controls" id="cameraReview" hidden>
+          <button id="cameraRetake" type="button" class="ghost">Retake</button>
+          <span class="spacer"></span>
+          <button id="cameraAccept" type="button" class="primary">Use document</button>
+        </div>
+
+        <input id="cameraFile" type="file" accept="image/*" hidden />
+      </div>
+    </dialog>
+
+    <dialog id="compareDialog" class="dialog compare-dialog" aria-labelledby="compareTitle">
+      <form method="dialog" class="dialog-form">
+        <div class="compare-title-row">
+          <div>
+            <h2 id="compareTitle">Before / after</h2>
+            <p class="hint">A two-second wipe from the original to your edit.</p>
+          </div>
+          <button
+            id="compareClose"
+            class="icon-btn"
+            value="close"
+            formnovalidate
+            aria-label="Close before and after"
+            title="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="compare-stage" id="compareStage" data-ready="false">
+          <canvas id="compareCanvas" aria-label="Before and after preview"></canvas>
+          <div class="compare-loading" id="compareLoading">Preparing preview…</div>
+        </div>
+
+        <div class="compare-scrub">
+          <div class="compare-ends"><span>Before</span><span>After</span></div>
+          <div class="compare-range-row">
+            <input
+              id="compareSlider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="50"
+              aria-label="Wipe between before and after"
+            />
+            <output id="compareSliderOut" for="compareSlider">50%</output>
+          </div>
+        </div>
+
+        <div class="compare-options">
+          <label class="check-row">
+            <input type="checkbox" id="compareCredit" />
+            <span>Add “Made with Photo Editor”</span>
+          </label>
+          <div class="row">
+            <label for="compareFormat">Format</label>
+            <select id="compareFormat" aria-label="Before and after export format">
+              <option value="video">Video · 2 s</option>
+              <option value="gif">Animated GIF · 2 s</option>
+            </select>
+          </div>
+        </div>
+
+        <p class="hint" id="compareMeta" aria-live="polite">Preparing preview…</p>
+
+        <div class="dialog-actions">
+          <button id="comparePlay" type="button" class="ghost" disabled>Play</button>
+          <span class="spacer"></span>
+          <button id="compareExport" type="button" class="primary" disabled>Export</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/ui/app.ts"></script>
+  </body>
+</html>

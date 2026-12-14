@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Metadata Cleaner — Photo Editor</title>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#14161a" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <script>
+      (function () {
+        try {
+          var choice = localStorage.getItem("photo-editor:theme") || "system";
+          var prefersLight =
+            window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+          var theme =
+            choice === "light" || choice === "dark"
+              ? choice
+              : prefersLight
+                ? "light"
+                : "dark";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.style.colorScheme = theme;
+        } catch (error) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/metadata.css" />
+  </head>
+  <body class="meta-body">
+    <header class="toolbar">
+      <div class="toolbar-top">
+        <a class="brand meta-brand" href="/">
+          <span class="meta-back" aria-hidden="true">←</span>
+          <span class="meta-brand-name">Photo Editor</span>
+          <span class="tag">Metadata</span>
+        </a>
+        <div class="toolbar-top-right">
+          <span
+            id="metaOffline"
+            class="badge"
+            role="status"
+            aria-live="polite"
+            title="This tool reopens without a network connection"
+            hidden
+          >
+            Offline ready
+          </span>
+          <select id="theme" aria-label="Theme" title="Theme">
+            <option value="system">System</option>
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout meta-layout">
+      <section class="stage-wrap meta-stage-wrap">
+        <div class="meta-stage" id="metaStage">
+          <canvas id="metaView" aria-label="Photo preview"></canvas>
+          <div class="empty" id="metaEmpty">
+            <div class="empty-card">
+              <strong>Check a photo before sharing</strong>
+              <span>Drop a photo here, paste one, or</span>
+              <button id="metaEmptyImport" type="button">Choose a photo</button>
+              <small>JPEG, PNG or WebP · nothing leaves this device</small>
+            </div>
+          </div>
+        </div>
+        <p class="status" id="metaStatus" role="status" aria-live="polite">No photo loaded</p>
+      </section>
+
+      <aside class="panel meta-panel">
+        <div class="meta-head">
+          <div>
+            <h1>Metadata cleaner</h1>
+            <p class="hint">See what a photo carries, then download a clean copy.</p>
+          </div>
+          <span class="badge meta-mode" id="metaBadge">Hidden info</span>
+        </div>
+
+        <div class="meta-actions">
+          <button id="metaImport" type="button" class="primary">Choose photo</button>
+          <button id="metaDownload" type="button" class="accent-outline" disabled>
+            Clean &amp; download
+          </button>
+        </div>
+        <input id="metaFile" type="file" accept="image/*" hidden />
+        <button id="metaRemove" type="button" class="ghost meta-clear" hidden>Clear photo</button>
+
+        <details class="section tool-section" id="metaInfo" open>
+          <summary>
+            Hidden metadata <span class="section-meta" id="metaCount">none</span>
+          </summary>
+          <div class="section-body">
+            <p class="hint" id="metaSummaryText">
+              Import a photo to see the camera, date and location fields it carries.
+            </p>
+            <div class="meta-blocks" id="metaBlocks" hidden></div>
+            <div class="meta-warning" id="metaWarning" role="status" hidden>
+              <strong>Location data found</strong>
+              <span>This photo contains GPS coordinates. Cleaning removes them.</span>
+            </div>
+            <div class="meta-list" id="metaList" role="list" aria-label="Embedded metadata"></div>
+            <p class="hint" id="metaNoTags" hidden>
+              No readable metadata was found. A clean download still re-encodes the photo.
+            </p>
+            <p class="hint" id="metaUnreadable" hidden>
+              This format’s tags cannot be listed in the browser, but a clean download removes
+              the entire container.
+            </p>
+          </div>
+        </details>
+
+        <details class="section tool-section" id="metaOptions">
+          <summary>
+            Download options <span class="section-meta" id="metaOptionMeta">clean copy</span>
+          </summary>
+          <div class="section-body">
+            <div class="row">
+              <label for="metaFormat">Format</label>
+              <select id="metaFormat" disabled>
+                <option value="image/jpeg">JPEG · smaller</option>
+                <option value="image/png">PNG · lossless</option>
+              </select>
+            </div>
+            <label class="check-row">
+              <input id="metaCleanEvery" type="checkbox" checked />
+              <span>Clean on every download</span>
+            </label>
+            <button id="metaOriginal" type="button" class="meta-leak" hidden>
+              Download original · keeps metadata
+            </button>
+            <p class="hint" id="metaCleanHint">
+              On: every download from this tool is re-encoded, so the original file is never
+              offered.
+            </p>
+            <p class="hint">
+              Cleaning redraws the oriented photo on a fresh canvas, leaving the source
+              metadata behind. The browser may add a standard sRGB colour profile to the
+              new file. The photo never leaves this device.
+            </p>
+          </div>
+        </details>
+      </aside>
+    </main>
+
+    <div class="dropzone" id="metaDrop" hidden>
+      <div class="dropcard">
+        <strong>Drop a photo</strong>
+        <span>JPEG, PNG or WebP</span>
+      </div>
+    </div>
+
+    <div class="toasts" id="metaToasts" aria-live="polite" aria-atomic="false"></div>
+
+    <script type="module" src="/src/tools/metadata.ts"></script>
+  </body>
+</html>

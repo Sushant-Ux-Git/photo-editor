@@ -1,0 +1,222 @@
+/* Metadata cleaner page. Reuses the editor tokens, stage and panel shell from
+   styles.css; only the page shell, tag list and warning blocks are new. */
+
+.meta-layout { grid-template-columns: 1fr 380px; }
+
+.meta-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.meta-brand:hover { color: var(--text); }
+.meta-back { color: var(--muted); font-size: 16px; }
+
+.meta-stage-wrap { justify-content: center; }
+
+.meta-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-height: 240px;
+  line-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background:
+    repeating-conic-gradient(var(--stage-a) 0% 25%, var(--stage-b) 0% 50%) 50% / 32px 32px;
+}
+
+.meta-stage .empty { line-height: 1.45; }
+.meta-stage:has(.empty:not([hidden])) { min-height: 300px; }
+
+.meta-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.meta-head h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 760;
+  letter-spacing: -0.025em;
+}
+
+.meta-mode { flex: 0 0 auto; }
+
+/* The panel is a fixed-height grid. Without explicit max-content rows, a
+   scrolled list or an open disclosure can be compressed below its content when
+   the panel is short, which clips the tag list. Let the panel scroll instead. */
+.meta-panel { grid-auto-rows: max-content; }
+
+#metaView {
+  display: block;
+  max-width: 100%;
+  max-height: 68vh;
+  width: auto;
+  height: auto;
+  vertical-align: bottom;
+}
+
+.meta-stage:not(.has-photo) #metaView { visibility: hidden; }
+
+.meta-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.meta-actions button { min-height: 40px; }
+
+.meta-clear {
+  justify-self: end;
+  min-height: 0;
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.badge.warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+
+.meta-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.meta-blocks[hidden] { display: none; }
+
+.meta-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.meta-warning {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
+  border-left-width: 3px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  font-size: 12.5px;
+}
+
+.meta-warning[hidden] { display: none; }
+
+.meta-warning strong { color: var(--warn); font-size: 12px; }
+.meta-warning span { color: var(--muted); }
+
+.meta-list {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-hover) transparent;
+}
+
+.meta-list::-webkit-scrollbar { width: 8px; }
+.meta-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--control-hover);
+}
+.meta-list::-webkit-scrollbar-track { background: transparent; }
+
+.meta-list:empty { display: none; }
+
+.meta-group {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.meta-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 9px;
+  align-items: baseline;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-3);
+  font-size: 12.5px;
+}
+
+.meta-row.is-warning {
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--line));
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+}
+
+.meta-label { color: var(--muted); }
+
+.meta-value {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.meta-row.is-warning .meta-label,
+.meta-row.is-warning .meta-value { color: var(--warn); }
+
+.meta-panel .check-row { margin-top: 2px; }
+
+button.meta-leak {
+  border-color: var(--danger-border);
+  color: var(--danger-border);
+}
+
+button.meta-leak:hover:not(:disabled) {
+  border-color: var(--danger-border-hover);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger-border-hover);
+}
+
+@media (max-width: 860px) {
+  .meta-layout {
+    grid-template-columns: 1fr;
+    padding-bottom: 14px;
+  }
+  /* The editor header uses an asymmetric two-row grid for its help button.
+     The cleaner has no help button, so keep its own header on one line. */
+  .meta-body .toolbar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .meta-body .toolbar-top-right { display: flex; }
+  #metaView { max-height: 34vh; }
+  .meta-stage { min-height: 160px; }
+  .meta-stage:has(.empty:not([hidden])) { min-height: 340px; }
+  .meta-list { max-height: 240px; }
+  .meta-row { grid-template-columns: 84px minmax(0, 1fr); }
+}
+
+@media (max-width: 520px) {
+  .meta-brand-name { display: none; }
+  .meta-actions { grid-template-columns: 1fr; }
+  #metaView { max-height: 30vh; }
+  .meta-body .toolbar-top-right { gap: 6px; }
+  .meta-body .toolbar-top-right .badge { font-size: 10.5px; padding: 4px 7px; }
+  .meta-body .toolbar-top-right select { max-width: 92px; }
+}

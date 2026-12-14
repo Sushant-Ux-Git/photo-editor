@@ -1,0 +1,131 @@
+# Feature inventory
+
+Last verified 2026-12-13 against `http://localhost:5173/` with type-check, unit
+tests, all browser verifiers and a production build.
+
+## Import and projects
+
+- Import with the toolbar **Import** button, the empty-state **Import image**
+  button, drag and drop anywhere, or paste from the clipboard.
+- Reopen a saved `.photo.json` project (also by dropping it).
+- Autosave to IndexedDB with a localStorage fallback; restore on reload.
+- Remove the loaded photo with the **×** on the image box. A confirmation lists
+  what will be discarded first.
+- Status line shows dimensions, edit count, file name and autosave state.
+
+## Editing tools (always visible)
+
+The **Editing tools** tray shows all six tools at once; one click switches tools.
+
+- **Adjust**
+  - Light: exposure, contrast, highlights, shadows, whites, blacks.
+  - Colour: saturation, vibrance, temperature, tint.
+  - Detail: clarity, sharpness.
+  - Finish: grain, vignette.
+- **Colour**
+  - RGB/R/G/B curves with histogram.
+  - HSL mixer by colour band.
+  - Colour balance with shadow/midtone/highlight ranges and preserve-luminosity.
+  - User `.cube` LUT import, strength slider and removal.
+- **Looks**
+  - Built-in looks: Original, Bright, Vivid, Solar Flare, Golden, Cool, Mono,
+    Fade, Dramatic, Neon, Moody.
+  - Live thumbnails built from the loaded photo, intensity blend and one look at
+    a time.
+  - Save, apply and delete custom looks in this browser.
+- **Transform**
+  - Rotate 90° left/right and flip horizontally/vertically.
+  - Drag crop with Free, 1:1, 4:3, 3:4, 16:9, 9:16, 3:2 and 2:3 presets.
+  - Apply or cancel crop; crop is non-destructive and undoable.
+- **Effects**
+  - Local distortion spot: Swirl, Bulge/pinch and Ripple with radius, intensity,
+    soft edge, ripple frequency and **Place centre**.
+  - Wobble with amplitude and frequency.
+  - On-device **Enhance** in a Web Worker (tiled, OffscreenCanvas) with strength,
+    removal and undo.
+  - Local model-file storage for licensed ONNX/WASM models.
+- **Mask**
+  - Brush, linear gradient and radial gradient.
+  - Size, hardness, opacity, erase mode.
+  - Invert and clear mask, show-mask overlay.
+  - Mask targets and preview.
+
+Every group is collapsible, one group open per tool, with a live changed-value
+count. All edits are non-destructive and undoable.
+
+## History and editing flow
+
+- Undo and redo buttons plus Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y.
+- 30-step history.
+- **Reset edits** behind the **More** menu, with confirmation.
+- Undoable crop, wobble, distortion, enhance, look, curves, LUT and mask changes.
+
+## Export and compare
+
+- **Export** dialog: PNG or JPEG, resolution Original / 75 % / 50 % / 25 %, and a
+  final size estimate.
+- **Save project** downloads the complete `.photo.json` project.
+- **Before / after video…** dialog:
+  - Draggable comparison slider.
+  - Play/pause preview.
+  - GIF export.
+  - Browser-native video export with a fallback when unsupported.
+  - Mobile layout.
+
+## Document scanner (preserved)
+
+- **Scan** in the toolbar and **More → Document scanner** open the same dialog.
+- Live camera preview with switch-camera support.
+- Capture, review, retake and use-document steps.
+- Edge crop, perspective straightening, text sharpening and upscaling, all in
+  original code with no OpenCV, jsPDF or third-party scanner library.
+- **Use a photo** fallback when the camera is blocked.
+- Works offline and fits mobile viewports.
+
+## Metadata cleaner
+
+- Standalone `/metadata.html?from=editor` page with the same theme.
+- Reads JPEG APP1 EXIF, XMP, IPTC, ICC and comments; PNG eXIf/text/ICC; WebP
+  EXIF/XMP/ICC.
+- Shows camera, date, software, rights, location and technical fields with a
+  GPS warning.
+- **Clean on every download** preference, persisted.
+- Clean copy re-encodes pixels to drop metadata; original download is offered
+  only when the toggle is off.
+- Editor handoff reads the current project from IndexedDB.
+- Offline cleaning supported.
+
+## Themes, offline and shell
+
+- Light, dark and system themes from the toolbar, persisted.
+- Same tokens shared by editor, dialogs, camera, compare and metadata.
+- Installable PWA: manifest, service worker shell cache, runtime asset cache and
+  cached `.wasm` / `.onnx` models.
+- **Offline ready** badge and offline reload support.
+- Responsive layout: one-row desktop toolbar, mobile fixed bottom action bar,
+  scrollable tools panel and 320 px support.
+
+## Accessibility and feedback
+
+- `?` help dialog plus the full keyboard shortcut list.
+- Tab/tablist semantics, arrow-key tool navigation and focus-visible outlines.
+- Escape closes dialogs and cancels crop/placement; Enter confirms dialogs.
+- Confirmation dialogs for destructive actions.
+- Short toasts confirm imports, edits, theme changes, exports and errors.
+
+## Verification
+
+```powershell
+node node_modules/typescript/bin/tsc --noEmit
+node node_modules/vitest/vitest.mjs run
+node scripts/verify-m1.mjs
+node scripts/verify-theme.mjs
+node scripts/verify-scroll.mjs
+node scripts/verify-effects.mjs
+node scripts/verify-offline.mjs
+node scripts/verify-ui.mjs
+node scripts/verify-camera.mjs
+node scripts/verify-compare.mjs
+node scripts/verify-metadata.mjs
+node node_modules/vite/bin/vite.js build
+```

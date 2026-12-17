@@ -14,11 +14,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   centred system theme. `role="slider"` with `aria-valuetext` and
   Arrow/Home/End/Enter keyboard support, on both the editor and metadata
   cleaner pages.
+- Reworked the **Before / after** dialog into an on-image comparison: a long
+  vertical divider line with a drag grip overlays the photo, draggable by mouse,
+  pen, touch or keyboard. Left of the line shows the original and right shows
+  the edit, so the far left edge reveals the full edited image and the far right
+  edge the full original. The separate range slider is gone; GIF/video export
+  and the two-second sweep remain available in a collapsed **Export animation**
+  panel. Menu item renamed from "Before / after video…" to "Before / after…".
 - Tool sliders now fill their track with the accent colour, squash on press and
   preview live through a `requestAnimationFrame`-coalesced fast render (lower
   preview cap, skipping histogram and full UI sync) before committing a full
   render on release.
-- Service worker cache bumped to `v15`.
+- Service worker cache bumped to `v16`.
 
 ## [0.2.0] — 2026-12-14
 

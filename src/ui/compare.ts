@@ -31,7 +31,8 @@ const compareDialog = document.querySelector<HTMLDialogElement>("#compareDialog"
 const compareStage = document.querySelector<HTMLDivElement>("#compareStage")!;
 const compareCanvas = document.querySelector<HTMLCanvasElement>("#compareCanvas")!;
 const compareLoading = document.querySelector<HTMLDivElement>("#compareLoading")!;
-const compareSlider = document.querySelector<HTMLInputElement>("#compareSlider")!;
+const compareScrub = document.querySelector<HTMLDivElement>("#compareScrub")!;
+const compareDivider = document.querySelector<HTMLDivElement>("#compareDivider")!;
 const compareSliderOut = document.querySelector<HTMLOutputElement>("#compareSliderOut")!;
 const compareCredit = document.querySelector<HTMLInputElement>("#compareCredit")!;
 const compareFormat = document.querySelector<HTMLSelectElement>("#compareFormat")!;
@@ -42,11 +43,13 @@ const compareExportBtn = document.querySelector<HTMLButtonElement>("#compareExpo
 let currentProject: Project | null = null;
 let notify: Notify = () => {};
 let compareSources: CompareSources | null = null;
+// Divider position from the left edge: 0 = all after (edit), 1 = all before.
 let compareProgress = 0.5;
 let compareFrame = 0;
 let compareRenderToken = 0;
 let compareBusy = false;
 let compareVideoMime: string | null = null;
+let compareDrag: { pointerId: number } | null = null;
 
 function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value;
@@ -98,20 +101,30 @@ function drawCredit(ctx: CanvasRenderingContext2D, width: number, height: number
 }
 
 /**
- * Draws one compare frame. The original sits on the left and the edited result
- * is revealed from the right as `progress` goes from 0 to 1.
+ * Draws one compare frame. The divider sits at `position` (0 = left edge,
+ * 1 = right edge): the original is shown to its left and the edited result to
+ * its right, so sliding fully left reveals the edit and fully right the
+ * original.
  */
 function drawCompareFrame(
   ctx: CanvasRenderingContext2D,
   sources: CompareSources,
-  progress: number,
+  position: number,
   credit: boolean,
+  showHandle = true,
 ): void {
   const { width, height, before, after } = sources;
+  const split = Math.round(width * clamp01(position));
   ctx.clearRect(0, 0, width, height);
-  ctx.drawImage(before, 0, 0, width, height);
 
-  const split = Math.round(width * (1 - clamp01(progress)));
+  if (split > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, split, height);
+    ctx.clip();
+    ctx.drawImage(before, 0, 0, width, height);
+    ctx.restore();
+  }
   if (split < width) {
     ctx.save();
     ctx.beginPath();
@@ -121,7 +134,7 @@ function drawCompareFrame(
     ctx.restore();
   }
 
-  if (split > 0 && split < width) {
+  if (showHandle && split > 0 && split < width) {
     ctx.save();
     ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
     ctx.fillRect(split - 1, 0, 2, height);
@@ -175,13 +188,92 @@ function drawComparePreview(): void {
   if (!compareSources) return;
   const ctx = compareCanvas.getContext("2d");
   if (!ctx) return;
-  drawCompareFrame(ctx, compareSources, compareProgress, compareCredit.checked);
+  // The DOM divider overlays the canvas in the dialog, so skip the drawn handle.
+  drawCompareFrame(ctx, compareSources, compareProgress, compareCredit.checked, false);
 }
+
+function syncComparePosition(): void {
+  const percent = Math.round(compareProgress * 100);
+  const beforeShare = percent;
+  const afterShare = 100 - percent;
+  compareDivider.style.left = `${compareProgress * 100}%`;
+  compareScrub.setAttribute("aria-valuenow", String(percent));
+  compareScrub.setAttribute(
+    "aria-valuetext",
+    `${beforeShare}% original on the left, ${afterShare}% edited on the right`,
+  );
+  compareSliderOut.textContent = `${percent}%`;
+  drawComparePreview();
+}
+
+function setCompareProgress(value: number): void {
+  compareProgress = clamp01(value);
+  syncComparePosition();
+}
+
+function setCompareInteractive(enabled: boolean): void {
+  compareScrub.setAttribute("aria-disabled", String(!enabled));
+  compareScrub.tabIndex = enabled ? 0 : -1;
+  if (!enabled && compareDrag) {
+    compareDrag = null;
+    compareScrub.classList.remove("dragging");
+  }
+}
+
+function comparePositionFromEvent(event: PointerEvent): number {
+  const rect = compareScrub.getBoundingClientRect();
+  return clamp01((event.clientX - rect.left) / Math.max(1, rect.width));
+}
+
+compareScrub.addEventListener("pointerdown", (event) => {
+  if (!compareSources || compareBusy || (event.pointerType === "mouse" && event.button !== 0)) {
+    return;
+  }
+  stopComparePlay();
+  compareDrag = { pointerId: event.pointerId };
+  compareScrub.setPointerCapture(event.pointerId);
+  compareScrub.classList.add("dragging");
+  compareScrub.focus({ preventScroll: true });
+  setCompareProgress(comparePositionFromEvent(event));
+  event.preventDefault();
+});
+
+compareScrub.addEventListener("pointermove", (event) => {
+  if (!compareDrag || event.pointerId !== compareDrag.pointerId) return;
+  setCompareProgress(comparePositionFromEvent(event));
+});
+
+const endCompareDrag = (event: PointerEvent): void => {
+  if (!compareDrag || event.pointerId !== compareDrag.pointerId) return;
+  compareDrag = null;
+  compareScrub.classList.remove("dragging");
+  if (compareScrub.hasPointerCapture(event.pointerId)) {
+    compareScrub.releasePointerCapture(event.pointerId);
+  }
+};
+compareScrub.addEventListener("pointerup", endCompareDrag);
+compareScrub.addEventListener("pointercancel", endCompareDrag);
+
+compareScrub.addEventListener("keydown", (event) => {
+  if (!compareSources || compareBusy) return;
+  const step = event.shiftKey ? 0.1 : 0.02;
+  let next: number | null = null;
+  if (event.key === "ArrowLeft") next = compareProgress - step;
+  else if (event.key === "ArrowRight") next = compareProgress + step;
+  else if (event.key === "PageDown") next = compareProgress - 0.1;
+  else if (event.key === "PageUp") next = compareProgress + 0.1;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = 1;
+  if (next === null) return;
+  event.preventDefault();
+  stopComparePlay();
+  setCompareProgress(next);
+});
 
 function stopComparePlay(): void {
   if (compareFrame) cancelAnimationFrame(compareFrame);
   compareFrame = 0;
-  comparePlayBtn.textContent = "Play";
+  comparePlayBtn.textContent = "Play sweep";
 }
 
 function playCompare(): void {
@@ -194,15 +286,14 @@ function playCompare(): void {
   comparePlayBtn.textContent = "Stop";
   const tick = (now: number) => {
     const progress = clamp01((now - start) / COMPARE_DURATION);
-    compareProgress = progress;
-    compareSlider.value = String(Math.round(progress * 100));
-    compareSliderOut.textContent = `${Math.round(progress * 100)}%`;
-    drawComparePreview();
+    // Sweep from the full original to the full edit.
+    compareProgress = 1 - progress;
+    syncComparePosition();
     if (progress < 1) {
       compareFrame = requestAnimationFrame(tick);
     } else {
       compareFrame = 0;
-      comparePlayBtn.textContent = "Play";
+      comparePlayBtn.textContent = "Play sweep";
     }
   };
   compareFrame = requestAnimationFrame(tick);
@@ -247,15 +338,14 @@ export async function openCompare(source: Project, onNotify: Notify): Promise<vo
   stopComparePlay();
   compareSources = null;
   compareProgress = 0.5;
-  compareSlider.value = "50";
-  compareSliderOut.textContent = "50%";
+  syncComparePosition();
   compareCredit.checked = false;
   compareStage.dataset.ready = "false";
   compareLoading.textContent = "Preparing preview…";
   compareMeta.textContent = "Preparing preview…";
   comparePlayBtn.disabled = true;
   compareExportBtn.disabled = true;
-  compareSlider.disabled = true;
+  setCompareInteractive(false);
   compareFormat.disabled = true;
   compareCredit.disabled = true;
 
@@ -281,12 +371,12 @@ export async function openCompare(source: Project, onNotify: Notify): Promise<vo
     compareCanvas.width = sources.width;
     compareCanvas.height = sources.height;
     compareStage.dataset.ready = "true";
-    compareSlider.disabled = false;
+    setCompareInteractive(true);
     compareFormat.disabled = false;
     compareCredit.disabled = false;
     comparePlayBtn.disabled = false;
     compareExportBtn.disabled = false;
-    drawComparePreview();
+    syncComparePosition();
     updateCompareMeta();
   } catch (error) {
     if (token !== compareRenderToken) return;
@@ -305,7 +395,8 @@ async function recordCompareVideoAttempt(
 ): Promise<Blob> {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D canvas is unavailable");
-  drawCompareFrame(ctx, sources, 0, credit);
+  // Start fully on the original; the sweep reveals the edit.
+  drawCompareFrame(ctx, sources, 1, credit);
 
   if (typeof canvas.captureStream !== "function") {
     throw new Error("canvas capture is unavailable");
@@ -347,7 +438,7 @@ async function recordCompareVideoAttempt(
   await new Promise<void>((resolve) => {
     const tick = () => {
       const progress = clamp01((performance.now() - start) / COMPARE_DURATION);
-      drawCompareFrame(ctx, sources, progress, credit);
+      drawCompareFrame(ctx, sources, 1 - progress, credit);
       if (manualFrames) track?.requestFrame?.();
       if (progress < 1) window.setTimeout(tick, frameInterval);
       else resolve();
@@ -395,7 +486,7 @@ async function buildCompareGif(
 
   for (let index = 0; index < COMPARE_GIF_FRAMES; index += 1) {
     const progress = index / (COMPARE_GIF_FRAMES - 1);
-    drawCompareFrame(ctx, sources, progress, credit);
+    drawCompareFrame(ctx, sources, 1 - progress, credit);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
     frames.push({
       width: canvas.width,
@@ -430,7 +521,7 @@ async function exportCompare(): Promise<void> {
   compareBusy = true;
   compareExportBtn.disabled = true;
   comparePlayBtn.disabled = true;
-  compareSlider.disabled = true;
+  setCompareInteractive(false);
   compareFormat.disabled = true;
   compareCredit.disabled = true;
 
@@ -468,7 +559,7 @@ async function exportCompare(): Promise<void> {
     if (compareDialog.open) {
       compareExportBtn.disabled = false;
       comparePlayBtn.disabled = false;
-      compareSlider.disabled = false;
+      setCompareInteractive(true);
       compareFormat.disabled = false;
       compareCredit.disabled = false;
       updateCompareMeta();
@@ -478,12 +569,6 @@ async function exportCompare(): Promise<void> {
 
 comparePlayBtn.addEventListener("click", playCompare);
 compareExportBtn.addEventListener("click", () => void exportCompare());
-compareSlider.addEventListener("input", () => {
-  stopComparePlay();
-  compareProgress = clamp01(Number(compareSlider.value) / 100);
-  compareSliderOut.textContent = `${compareSlider.value}%`;
-  drawComparePreview();
-});
 compareCredit.addEventListener("change", drawComparePreview);
 compareFormat.addEventListener("change", updateCompareMeta);
 compareDialog.addEventListener("close", () => {
@@ -494,7 +579,7 @@ compareDialog.addEventListener("close", () => {
   compareStage.dataset.ready = "false";
   comparePlayBtn.disabled = true;
   compareExportBtn.disabled = true;
-  compareSlider.disabled = true;
+  setCompareInteractive(false);
   compareFormat.disabled = true;
   compareCredit.disabled = true;
 });

@@ -145,20 +145,28 @@ to the normal file picker if there is no camera or permission is blocked.
   reload. `verify:camera` covers the ribbon icon, live capture, automatic crop and
   upscale, import, mobile layout and offline reopening.
 
-## Before / after video and GIF
+## Before / after comparison
 
-Open **More → Before / after video…** after loading a photo. The dialog compares the
-imported image with the current edit, so adjustments, looks, masks and effects all
-appear in the result.
+Open **More → Before / after…** after loading a photo. The dialog overlays the
+imported image with the current edit, so adjustments, looks, masks and effects
+all appear in the result. **Before** is the same project with its layer ops
+removed, cover-fitted to the edited frame so the two sides line up.
 
-- The preview is a **wipe**: drag the slider from 0 % (original) to 100 % (edited),
-  or press **Play** to animate it over two seconds. **Before** is the same project
-  with its layer ops removed, cover-fitted to the edited frame so the two sides
-  line up.
-- **Format** offers **Video · 2 s** (WebM or MP4, whichever `MediaRecorder`
-  supports, up to 1280 px on the long side) and **Animated GIF · 2 s** (20 frames
-  at 100 ms, up to 720 px). The optional **Made with Photo Editor** credit is off
-  by default.
+- A long **vertical divider line** sits on the photo with a round drag grip.
+  Drag it (mouse, pen or touch) or tap anywhere on the photo to move it there.
+- **Left of the line** shows the original; **right of the line** shows the edit.
+  Slide the line fully to the **left edge** to see the whole edited photo, or
+  fully to the **right edge** to see the whole original. The divider percentage
+  is shown below the photo, and the line is keyboard accessible
+  (`←`/`→` step, `PageUp`/`PageDown`, `Home` = all edited, `End` = all
+  original).
+- **Export animation (optional)** is collapsed below the photo and keeps the
+  original GIF and browser-native video export for anyone who still wants a
+  shareable clip: **Play sweep** animates the divider over two seconds,
+  **Format** offers **Video · 2 s** (WebM or MP4, whichever `MediaRecorder`
+  supports, up to 1280 px on the long side) and **Animated GIF · 2 s** (20
+  frames at 100 ms, up to 720 px), and the **Made with Photo Editor** credit is
+  off by default.
 - Video uses `canvas.captureStream` + `MediaRecorder`. If recording is unavailable
   the video option is disabled and the dialog stays on GIF. If the first recorder
   session cannot warm up, export retries once on the same canvas, which covers
@@ -456,7 +464,8 @@ text/stickers/collage, and licensed ONNX inference. Rendering is still CPU
   render on release, so dragging stays responsive; wobble and local distortion
   still re-sample every pixel, so they remain the heaviest controls on very
   large images.
-- Before/after clips are a fixed two-second wipe with no audio. Video is encoded
+- Before/after animation clips are a fixed two-second divider sweep with no
+  audio. Video is encoded
   by the browser and capped at 1280 px; GIF is capped at 720 px, 20 frames and a
   256-colour palette, so smooth gradients can band despite dithering.
 - The first video export in a tab can spend an extra two-second pass warming up

@@ -155,10 +155,10 @@
               id="compareOpen"
               type="button"
               role="menuitem"
-              title="Make a before/after video or GIF"
+              title="Compare the original and edited photo with a draggable divider"
               disabled
             >
-              Before / after video…
+              Before / after…
             </button>
             <a
               id="metadataOpen"
@@ -701,7 +701,10 @@
         <div class="compare-title-row">
           <div>
             <h2 id="compareTitle">Before / after</h2>
-            <p class="hint">A two-second wipe from the original to your edit.</p>
+            <p class="hint">
+              Drag the vertical line across the photo. Far left shows your edit; far right shows
+              the original.
+            </p>
           </div>
           <button
             id="compareClose"
@@ -716,47 +719,71 @@
         </div>
 
         <div class="compare-stage" id="compareStage" data-ready="false">
-          <canvas id="compareCanvas" aria-label="Before and after preview"></canvas>
+          <div class="compare-frame" id="compareFrame">
+            <canvas id="compareCanvas" aria-label="Before and after preview"></canvas>
+            <div
+              class="compare-overlay"
+              id="compareScrub"
+              role="slider"
+              tabindex="-1"
+              aria-label="Before and after comparison"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="50"
+              aria-valuetext="50% original on the left, 50% edited on the right"
+              aria-disabled="true"
+            >
+              <span class="compare-tag compare-tag-before" aria-hidden="true">Before</span>
+              <span class="compare-tag compare-tag-after" aria-hidden="true">After</span>
+              <div class="compare-divider" id="compareDivider" aria-hidden="true">
+                <span class="compare-grip">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="18"
+                    height="18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M9 6l-5 6 5 6M15 6l5 6-5 6" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </div>
           <div class="compare-loading" id="compareLoading">Preparing preview…</div>
         </div>
 
-        <div class="compare-scrub">
-          <div class="compare-ends"><span>Before</span><span>After</span></div>
-          <div class="compare-range-row">
-            <input
-              id="compareSlider"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value="50"
-              aria-label="Wipe between before and after"
-            />
-            <output id="compareSliderOut" for="compareSlider">50%</output>
+        <output id="compareSliderOut" class="compare-readout" for="compareScrub">50%</output>
+
+        <details class="compare-export" id="compareExportPanel">
+          <summary>Export animation (optional)</summary>
+          <div class="compare-export-body">
+            <div class="compare-options">
+              <label class="check-row">
+                <input type="checkbox" id="compareCredit" />
+                <span>Add “Made with Photo Editor”</span>
+              </label>
+              <div class="row">
+                <label for="compareFormat">Format</label>
+                <select id="compareFormat" aria-label="Before and after export format">
+                  <option value="video">Video · 2 s</option>
+                  <option value="gif">Animated GIF · 2 s</option>
+                </select>
+              </div>
+            </div>
+
+            <p class="hint" id="compareMeta" aria-live="polite">Preparing preview…</p>
+
+            <div class="dialog-actions">
+              <button id="comparePlay" type="button" class="ghost" disabled>Play sweep</button>
+              <span class="spacer"></span>
+              <button id="compareExport" type="button" class="primary" disabled>Export</button>
+            </div>
           </div>
-        </div>
-
-        <div class="compare-options">
-          <label class="check-row">
-            <input type="checkbox" id="compareCredit" />
-            <span>Add “Made with Photo Editor”</span>
-          </label>
-          <div class="row">
-            <label for="compareFormat">Format</label>
-            <select id="compareFormat" aria-label="Before and after export format">
-              <option value="video">Video · 2 s</option>
-              <option value="gif">Animated GIF · 2 s</option>
-            </select>
-          </div>
-        </div>
-
-        <p class="hint" id="compareMeta" aria-live="polite">Preparing preview…</p>
-
-        <div class="dialog-actions">
-          <button id="comparePlay" type="button" class="ghost" disabled>Play</button>
-          <span class="spacer"></span>
-          <button id="compareExport" type="button" class="primary" disabled>Export</button>
-        </div>
+        </details>
       </form>
     </dialog>
 

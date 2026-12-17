@@ -103,6 +103,27 @@ async function closeCompare(target) {
   await target.waitForFunction(() => !document.querySelector("#compareDialog").open);
 }
 
+async function openExportPanel(target) {
+  await target.evaluate(() => {
+    const details = document.querySelector("#compareExportPanel");
+    if (details && !details.open) details.open = true;
+  });
+  await target.waitForTimeout(80);
+}
+
+// Drags the divider line on the photo to a fraction (0 = left edge, 1 = right edge).
+async function dragDivider(target, fraction) {
+  const box = await target.locator("#compareScrub").boundingBox();
+  const y = box.y + box.height / 2;
+  const startX = box.x + box.width * 0.5;
+  const endX = box.x + Math.max(1, Math.min(box.width - 1, box.width * fraction));
+  await target.mouse.move(startX, y);
+  await target.mouse.down();
+  await target.mouse.move(endX, y, { steps: 8 });
+  await target.mouse.up();
+  await target.waitForTimeout(120);
+}
+
 function parseGif(bytes) {
   let offset = 0;
   const readByte = () => {
@@ -221,15 +242,28 @@ try {
       format: document.querySelector("#compareFormat").value,
       videoDisabled: document.querySelector('#compareFormat option[value="video"]').disabled,
       credit: document.querySelector("#compareCredit").checked,
-      sliderEnabled: !document.querySelector("#compareSlider").disabled,
+      interactive:
+        document.querySelector("#compareScrub").getAttribute("aria-disabled") === "false",
+      hasRange: !!document.querySelector("#compareSlider"),
+      hasDivider: !!document.querySelector("#compareDivider"),
+      exportPanelOpen: document.querySelector("#compareExportPanel").open,
       exportEnabled: !document.querySelector("#compareExport").disabled,
       playEnabled: !document.querySelector("#comparePlay").disabled,
       dialogWidth: Math.round(dialog.width),
       canvasVisible: canvas.getBoundingClientRect().height > 0,
+      overlayCoversCanvas: (() => {
+        const c = canvas.getBoundingClientRect();
+        const o = document.querySelector("#compareScrub").getBoundingClientRect();
+        return (
+          Math.abs(c.width - o.width) <= 1.5 &&
+          Math.abs(c.height - o.height) <= 1.5 &&
+          Math.abs(c.left - o.left) <= 1.5
+        );
+      })(),
     };
   });
 
-  results.sides = await page.evaluate(() => {
+  const sidesAt = (fraction) => page.evaluate((frac) => {
     const canvas = document.querySelector("#compareCanvas");
     const ctx = canvas.getContext("2d");
     const { width: w, height: h } = canvas;
@@ -239,33 +273,72 @@ try {
       for (let i = 0; i < data.length; i += 4) {
         sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
       }
-      return sum / (data.length / 4);
+      return Math.round(sum / (data.length / 4));
     };
+    const split = Math.round(w * frac);
+    // Sample the left edge and right edge, well away from the divider.
     return {
-      left: Math.round(luminance(0, Math.floor(w * 0.08))),
-      right: Math.round(luminance(Math.floor(w * 0.92), w)),
+      left: luminance(0, Math.floor(w * 0.08)),
+      right: luminance(Math.floor(w * 0.92), w),
+      nearLeftOfLine: split > w * 0.15 ? luminance(Math.floor(w * 0.05), Math.floor(w * 0.05) + 20) : null,
+      nearRightOfLine: split < w * 0.85 ? luminance(Math.floor(w * 0.95), Math.floor(w * 0.95) + 20) : null,
+    };
+  }, fraction);
+
+  results.sides = await sidesAt(0.5);
+  // Exposure +1 makes the edited (after) side clearly brighter than the original.
+  results.beforeAfterDiffer = results.sides.right > results.sides.left + 8;
+  results.beforeIsLeftAtHalf = results.sides.left < results.sides.right;
+  results.afterIsRightAtHalf = results.sides.right > results.sides.left;
+
+  const readState = () => page.evaluate(() => {
+    const scrub = document.querySelector("#compareScrub");
+    const divider = document.querySelector("#compareDivider").getBoundingClientRect();
+    const frame = document.querySelector("#compareFrame").getBoundingClientRect();
+    return {
+      value: scrub.getAttribute("aria-valuenow"),
+      valueText: scrub.getAttribute("aria-valuetext"),
+      output: document.querySelector("#compareSliderOut").textContent,
+      dividerRatio: +((divider.left + divider.width / 2 - frame.left) / frame.width).toFixed(3),
     };
   });
-  results.beforeAfterDiffer = results.sides.right > results.sides.left + 8;
 
-  await page.evaluate(() => {
-    const slider = document.querySelector("#compareSlider");
-    slider.value = "20";
-    slider.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  results.slider = await page.evaluate(() => ({
-    value: document.querySelector("#compareSlider").value,
-    output: document.querySelector("#compareSliderOut").textContent,
-  }));
+  results.initial = await readState();
 
+  // Drag the vertical line with the mouse to 20% of the width.
+  await dragDivider(page, 0.2);
+  results.dragged20 = { ...(await readState()), sides: await sidesAt(0.2) };
+  results.dragged20.outputMatches = results.dragged20.output === `${results.dragged20.value}%`;
+
+  // Far left: the line sits at the left edge, so the whole photo shows the edit.
+  await dragDivider(page, 0);
+  results.farLeft = { ...(await readState()), sides: await sidesAt(0) };
+
+  // Far right: the line sits at the right edge, so the whole photo shows the original.
+  await dragDivider(page, 1);
+  results.farRight = { ...(await readState()), sides: await sidesAt(1) };
+
+  // Keyboard on the divider line.
+  await page.focus("#compareScrub");
+  await page.keyboard.press("Home");
+  results.keyHome = await readState();
+  await page.keyboard.press("End");
+  results.keyEnd = await readState();
+  await page.keyboard.press("ArrowLeft");
+  results.keyLeft = await readState();
+  await dragDivider(page, 0.5);
+
+  await openExportPanel(page);
   await page.click("#comparePlay");
   await page.waitForTimeout(300);
   results.playLabel = await page.textContent("#comparePlay");
+  results.playMoves = Number(await page.getAttribute("#compareScrub", "aria-valuenow")) !== 50;
   await page.waitForTimeout(2100);
-  results.playStops = (await page.textContent("#comparePlay")) === "Play";
+  results.playStops = (await page.textContent("#comparePlay")) === "Play sweep";
+  await dragDivider(page, 0.5);
   await page.screenshot({ path: "docs/m6-01-compare-dialog.png" });
 
-  // GIF export from the dialog.
+  // GIF export from the optional animation panel.
   await page.selectOption("#compareFormat", "gif");
   const [gifDownload] = await Promise.all([
     page.waitForEvent("download", { timeout: 120000 }),
@@ -334,6 +407,7 @@ try {
     meta: document.querySelector("#compareMeta").textContent,
   }));
   if (!results.videoSupport.disabled) {
+    await openExportPanel(page);
     await page.selectOption("#compareFormat", "video");
     const [videoDownload] = await Promise.all([
       page.waitForEvent("download", { timeout: 60000 }),
@@ -401,10 +475,12 @@ try {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.waitForTimeout(300);
   await openCompare(page);
+  await openExportPanel(page);
   results.mobile = await page.evaluate(() => {
     const dialog = document.querySelector("#compareDialog");
     const box = dialog.getBoundingClientRect();
     const canvas = document.querySelector("#compareCanvas").getBoundingClientRect();
+    const overlay = document.querySelector("#compareScrub").getBoundingClientRect();
     const top = { canvasHeight: Math.round(canvas.height) };
     dialog.scrollTop = dialog.scrollHeight;
     const actions = document.querySelector(".compare-dialog .dialog-actions").getBoundingClientRect();
@@ -417,6 +493,7 @@ try {
         box.bottom <= window.innerHeight + 1,
       noHorizontalScroll: dialog.scrollWidth <= dialog.clientWidth + 1,
       canvasFits: canvas.width <= window.innerWidth + 1 && top.canvasHeight > 0,
+      overlayMatches: Math.abs(overlay.width - canvas.width) <= 1.5 && Math.abs(overlay.left - canvas.left) <= 1.5,
       actionsVisible:
         actions.bottom <= window.innerHeight + 1 && actions.top >= -1,
     };
@@ -444,6 +521,7 @@ try {
     await setSlider(page, "#adj-exposure", "0.7");
     await page.waitForTimeout(700);
     await openCompare(page);
+    await openExportPanel(page);
     await page.selectOption("#compareFormat", "gif");
     const [offlineDownload] = await Promise.all([
       page.waitForEvent("download", { timeout: 120000 }),
@@ -474,15 +552,38 @@ try {
     results.ready.canvas.w > 0 &&
     results.ready.canvas.h > 0 &&
     results.ready.canvasVisible &&
-    results.ready.sliderEnabled &&
+    results.ready.overlayCoversCanvas &&
+    results.ready.interactive &&
+    !results.ready.hasRange &&
+    results.ready.hasDivider &&
+    !results.ready.exportPanelOpen &&
     results.ready.exportEnabled &&
     results.ready.playEnabled &&
     results.ready.credit === false &&
     /2 s/.test(results.ready.meta) &&
     results.beforeAfterDiffer &&
-    results.slider.value === "20" &&
-    results.slider.output === "20%" &&
+    results.initial.value === "50" &&
+    results.initial.output === "50%" &&
+    Math.abs(results.initial.dividerRatio - 0.5) < 0.01 &&
+    Math.abs(Number(results.dragged20.value) - 20) <= 2 &&
+    results.dragged20.outputMatches &&
+    Math.abs(results.dragged20.dividerRatio - 0.2) < 0.02 &&
+    results.dragged20.sides.left < results.dragged20.sides.right &&
+    results.farLeft.value === "0" &&
+    results.farLeft.output === "0%" &&
+    Math.abs(results.farLeft.dividerRatio) < 0.01 &&
+    results.farLeft.sides.left > results.sides.left + 8 &&
+    results.farLeft.sides.right > results.sides.right - 8 &&
+    results.farRight.value === "100" &&
+    results.farRight.output === "100%" &&
+    Math.abs(results.farRight.dividerRatio - 1) < 0.01 &&
+    results.farRight.sides.left < results.sides.left + 8 &&
+    results.farRight.sides.right < results.sides.right - 8 &&
+    results.keyHome.value === "0" &&
+    results.keyEnd.value === "100" &&
+    results.keyLeft.value === "98" &&
     results.playLabel === "Stop" &&
+    results.playMoves &&
     results.playStops &&
     results.gif.header === "GIF89a" &&
     results.gif.frames === 20 &&
@@ -512,6 +613,7 @@ try {
     results.mobile.dialogFits &&
     results.mobile.noHorizontalScroll &&
     results.mobile.canvasFits &&
+    results.mobile.overlayMatches &&
     results.mobile.actionsVisible &&
     results.offline.header === "GIF89a" &&
     results.offline.frames === 20 &&
@@ -523,7 +625,7 @@ try {
   console.log(JSON.stringify(results, null, 2));
   console.log(
     pass
-      ? "PASS: before/after preview, slider, play, GIF + video export, fallback, mobile and offline"
+      ? "PASS: before/after on-image divider, drag + keyboard, optional GIF + video export, fallback, mobile and offline"
       : "FAIL",
   );
   process.exitCode = pass ? 0 : 1;

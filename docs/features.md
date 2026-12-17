@@ -67,11 +67,15 @@ count. All edits are non-destructive and undoable.
 - **Export** dialog: PNG or JPEG, resolution Original / 75 % / 50 % / 25 %, and a
   final size estimate.
 - **Save project** downloads the complete `.photo.json` project.
-- **Before / after video…** dialog:
-  - Draggable comparison slider.
-  - Play/pause preview.
-  - GIF export.
-  - Browser-native video export with a fallback when unsupported.
+- **Before / after…** dialog:
+  - On-image draggable vertical divider line with a drag grip; drag, tap or use
+    the keyboard. Left of the line shows the original, right shows the edit —
+    far left = full edited photo, far right = full original.
+  - Live percentage readout below the photo; `role="slider"` semantics on the
+    overlay.
+  - Optional collapsed **Export animation** panel with **Play sweep**,
+    GIF export, and browser-native video export with a fallback when
+    unsupported.
   - Mobile layout.
 
 ## Document scanner (preserved)

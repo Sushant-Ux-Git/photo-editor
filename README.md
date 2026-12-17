@@ -1,11 +1,23 @@
 # Photo Editor — offline-capable web prototype
 
+[![CI](https://github.com/Sushant-Ux-Git/photo-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/Sushant-Ux-Git/photo-editor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Live demo](https://img.shields.io/badge/demo-photo--editor--m3.pages.dev-4f8cff)](https://photo-editor-m3.pages.dev)
+[![Version](https://img.shields.io/github/v/release/Sushant-Ux-Git/photo-editor)](https://github.com/Sushant-Ux-Git/photo-editor/releases)
+
 Original photo editor prototype (web-first). Not affiliated with, and not a copy of,
-any existing product.
+any existing product. Zero runtime dependencies, fully on-device, open source
+under the MIT licence.
+
+- **Live demo:** https://photo-editor-m3.pages.dev
+- **Source:** https://github.com/Sushant-Ux-Git/photo-editor
+- **Releases:** https://github.com/Sushant-Ux-Git/photo-editor/releases
 
 ## Run
 
 ```powershell
+git clone https://github.com/Sushant-Ux-Git/photo-editor.git
+cd photo-editor
 npm install
 npm run dev      # http://localhost:5173
 npm test         # unit tests
@@ -44,8 +56,8 @@ The complete, current inventory lives in [docs/features.md](docs/features.md).
   then the photo to move it. Removable and undoable.
 - Adjustments: exposure, contrast, highlights, shadows, whites, blacks,
   saturation, vibrance, temperature, tint, clarity, sharpness, grain, vignette
-- Curves (RGB + R/G/B), HSL mixer, colour balance, user-supplied `.cube` LUTs,
-  and masks (brush / linear / radial)
+- Curves (RGB + R/G/B), **colour wheel**, HSL mixer, colour balance,
+  user-supplied `.cube` LUTs, and masks (brush / linear / radial)
 - Built-in looks — Original, Bright, Vivid, Solar Flare, Golden, Cool, Mono,
   Fade, Dramatic, Neon, Moody — with live thumbnails and an intensity slider,
   plus saved custom looks
@@ -63,6 +75,23 @@ The complete, current inventory lives in [docs/features.md](docs/features.md).
 - Light, dark, or system theme from the toolbar dropdown
 - Destructive actions ask first and list their consequences; every action
   confirms itself with a short toast
+
+## Colour wheel
+
+The **Colour** panel opens with **Curves** and a **Colour wheel** side by side.
+
+- Drag anywhere around the ring to pick a target hue; the handle follows the
+  pointer and the arrow keys nudge it by 5° when the wheel has focus.
+- **Strength** (0–100 %) is how far every coloured pixel is steered toward that
+  hue. 0 % is a true no-op — the photo is untouched, not round-tripped.
+- Saturation and HSL lightness are preserved, so the wheel tints colour without
+  flattening contrast or turning the image monochrome. Grey pixels have no hue
+  and are left alone.
+- A first drag at 0 % sets strength to 35 %, so the ring never feels dead. The
+  slider and **Reset** behave like every other colour op: one undo step, saved
+  with the project, and available as a mask target.
+- The maths lives in `src/core/wheel.ts` and reuses the project's own HSL
+  conversion — no third-party colour library.
 
 ## Built-in looks
 
@@ -179,7 +208,8 @@ page for any JPEG, PNG or WebP.
 public/     manifest.json, sw.js, original PWA icons
 src/core/   pure logic (adjust, balance, crop, curves, distort, enhance,
             enhance-runner, exif, filters, gif, history, hsl, idb, lut, mask,
-            presets, privacy, project, render, resample, scanner, types, wobble)
+            presets, privacy, project, render, resample, scanner, types, wheel,
+            wobble)
 src/ui/     DOM wiring, document camera and theme resolution
 src/tools/  metadata.ts — standalone metadata page
 src/workers/enhance.worker.ts  OffscreenCanvas tile worker
@@ -327,6 +357,23 @@ to open the current editor photo.
 
 `HTTPS` on `*.pages.dev` is what unlocks the camera scanner, the service worker
 and the installable PWA. No custom domain is configured yet.
+
+## Open source
+
+- **Licence:** [MIT](LICENSE) — use, modify and redistribute freely with
+  attribution.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the checks
+  to run and the project rules (zero runtime dependencies, original code, no
+  HTML-injection sinks, photos stay on-device).
+- **Security:** see [SECURITY.md](SECURITY.md) for private reporting and the
+  guarantees the app is tested against.
+- **Community:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) (Contributor Covenant
+  2.1), GitHub issue templates and a pull-request template.
+- **Changes:** [CHANGELOG.md](CHANGELOG.md) lists every release; tags and
+  release notes live under
+  [Releases](https://github.com/Sushant-Ux-Git/photo-editor/releases).
+- **CI:** `.github/workflows/ci.yml` runs `npm test` and `npm run build` on every
+  push and pull request.
 
 ## Security
 

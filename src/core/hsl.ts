@@ -106,7 +106,8 @@ export function hslToRgb(h: number, s: number, l: number): [number, number, numb
 
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
   const p = 2 * l - q;
-  const hue = ((h % 360) + 360) % 360;
+  // `h` arrives in degrees; hueToRgb expects a 0..1 turn.
+  const hue = (((h % 360) + 360) % 360) / 360;
 
   return [hueToRgb(p, q, hue + 1 / 3), hueToRgb(p, q, hue), hueToRgb(p, q, hue - 1 / 3)];
 }

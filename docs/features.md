@@ -1,7 +1,7 @@
 # Feature inventory
 
-Last verified 2026-12-13 against `http://localhost:5173/` with type-check, unit
-tests, all browser verifiers and a production build.
+Last verified 2026-12-14 against the local dev server and the production build
+with type-check, 80 unit tests, all browser verifiers and a hardened CSP.
 
 ## Import and projects
 
@@ -24,6 +24,8 @@ The **Editing tools** tray shows all six tools at once; one click switches tools
   - Finish: grain, vignette.
 - **Colour**
   - RGB/R/G/B curves with histogram.
+  - Colour wheel: drag the ring to pick a hue, strength 0–100 %, preserves HSL
+    lightness and saturation, arrow-key nudging, reset, undo and mask support.
   - HSL mixer by colour band.
   - Colour balance with shadow/midtone/highlight ranges and preserve-luminosity.
   - User `.cube` LUT import, strength slider and removal.

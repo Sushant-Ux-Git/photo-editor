@@ -8,6 +8,7 @@ import { applyHsl, isNeutralHsl } from "./hsl";
 import { applyLut } from "./lut";
 import { rasterizeMask } from "./mask";
 import type { Mask, Layer, Op, Project } from "./types";
+import { applyWheel, isNeutralWheel } from "./wheel";
 import { applyWobble } from "./wobble";
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -132,6 +133,10 @@ async function applyOp(source: HTMLCanvasElement, op: Op): Promise<HTMLCanvasEle
     case "balance": {
       if (isNeutralBalance(op.params) && !mask) return source;
       return pixelPass(source, (data) => applyBalance(data, op.params), mask);
+    }
+    case "wheel": {
+      if (isNeutralWheel(op.params) && !mask) return source;
+      return pixelPass(source, (data) => applyWheel(data, op.params), mask);
     }
     case "lut": {
       if (op.strength <= 0 && !mask) return source;

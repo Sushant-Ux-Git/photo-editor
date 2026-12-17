@@ -241,6 +241,30 @@
           </details>
 
           <details class="section tool-section">
+            <summary>Colour wheel</summary>
+            <div class="section-body">
+              <div class="wheel-wrap">
+                <canvas
+                  id="wheelCanvas"
+                  class="wheel-canvas"
+                  width="176"
+                  height="176"
+                  tabindex="0"
+                  aria-label="Colour wheel: drag around the ring to pick a hue, arrow keys to nudge"
+                ></canvas>
+              </div>
+              <div class="slider">
+                <label for="wheelStrength">Strength <output id="wheelStrengthOut">0%</output></label>
+                <input id="wheelStrength" type="range" min="0" max="100" step="1" value="0" />
+              </div>
+              <div class="row compact">
+                <span class="hint inline" id="wheelHint">Drag the ring · 0% leaves the photo untouched</span>
+                <button id="wheelReset" type="button" class="mini">Reset</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="section tool-section">
             <summary>HSL mix</summary>
             <div class="section-body">
               <div class="row">

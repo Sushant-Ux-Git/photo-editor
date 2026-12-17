@@ -25,6 +25,7 @@ import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_DISTORTION,
   DEFAULT_ENHANCE,
+  DEFAULT_WHEEL,
   DEFAULT_WOBBLE,
   HSL_BANDS,
   defaultBalance,
@@ -141,6 +142,11 @@ const projectMenu = $<HTMLDetailsElement>("#projectMenu");
 const curveCanvas = $<HTMLCanvasElement>("#curveCanvas");
 const curveChannels = $<HTMLDivElement>("#curveChannels");
 const curveResetBtn = $<HTMLButtonElement>("#curveReset");
+const wheelCanvas = $<HTMLCanvasElement>("#wheelCanvas");
+const wheelStrength = $<HTMLInputElement>("#wheelStrength");
+const wheelStrengthOut = $<HTMLOutputElement>("#wheelStrengthOut");
+const wheelHint = $<HTMLSpanElement>("#wheelHint");
+const wheelResetBtn = $<HTMLButtonElement>("#wheelReset");
 const hslBandSelect = $<HTMLSelectElement>("#hslBand");
 const hslSliders = $<HTMLDivElement>("#hslSliders");
 const balanceRangeSelect = $<HTMLSelectElement>("#balanceRange");
@@ -280,6 +286,8 @@ let curveDrag: number | null = null;
 let curveDirty = false;
 let curveHistogram: Float32Array | null = null;
 
+let wheelDrag = false;
+
 let hslBand: HslBandName = "red";
 let balanceRange: "shadows" | "midtones" | "highlights" = "midtones";
 
@@ -324,6 +332,8 @@ function opLabel(op: Op): string {
       return "HSL mix";
     case "balance":
       return "Colour balance";
+    case "wheel":
+      return "Colour wheel";
     case "lut":
       return `LUT · ${op.name}`;
     case "filter":
@@ -452,7 +462,10 @@ function selectTab(id: string, focus = false): void {
     const panel = document.getElementById(tab.getAttribute("aria-controls") ?? "");
     if (panel) panel.hidden = !selected;
   }
-  if (id === "colour") drawCurves();
+  if (id === "colour") {
+    drawCurves();
+    drawWheel();
+  }
   if (id === "mask") syncMaskTargets();
   if (id !== "effects" && placingCenter) setPlacingCenter(false);
   drawOverlay();
@@ -630,6 +643,8 @@ function syncUi(): void {
   maskClearBtn.disabled = !hasImage;
   maskShow.disabled = !hasImage;
   curveResetBtn.disabled = !hasImage;
+  wheelStrength.disabled = !hasImage;
+  wheelResetBtn.disabled = !hasImage;
   enhanceStrength.disabled = !hasImage || enhancing;
 
   syncFilters();
@@ -641,6 +656,7 @@ function syncUi(): void {
     status.textContent = "No image loaded";
     status.title = "";
     drawCurves();
+    syncWheelControls();
     return;
   }
 
@@ -656,6 +672,7 @@ function syncUi(): void {
       : "Preview is scaled down; exports use the full resolution";
 
   drawCurves();
+  syncWheelControls();
 }
 
 function commit(next: Project): void {
@@ -1301,6 +1318,137 @@ function syncCurveChannels(): void {
   for (const button of curveChannels.querySelectorAll<HTMLButtonElement>("button")) {
     button.setAttribute("aria-pressed", String(button.dataset.channel === curvesChannel));
   }
+}
+
+/* ------------------------------------------------------------- colour wheel */
+
+function currentWheel(): OpOf<"wheel"> | null {
+  if (!project) return null;
+  const layer = activeLayer(project);
+  return layer ? lastOp(layer, "wheel") : null;
+}
+
+function ensureWheelOp(): OpOf<"wheel"> | null {
+  if (!project) return null;
+  const existing = currentWheel();
+  if (existing) return existing;
+
+  const next = structuredClone(project);
+  const layer = activeLayer(next);
+  if (!layer) return null;
+  const op: OpOf<"wheel"> = { id: newId("op"), kind: "wheel", params: { ...DEFAULT_WHEEL } };
+  layer.ops.push(op);
+  project = next;
+  return op;
+}
+
+function wheelHueFromEvent(event: PointerEvent): number {
+  const rect = wheelCanvas.getBoundingClientRect();
+  const dx = event.clientX - (rect.left + rect.width / 2);
+  const dy = event.clientY - (rect.top + rect.height / 2);
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return (deg + 90 + 360) % 360;
+}
+
+function drawWheel(): void {
+  const ctx = wheelCanvas.getContext("2d");
+  if (!ctx) return;
+
+  const size = wheelCanvas.width;
+  const cx = size / 2;
+  const cy = size / 2;
+  const outer = size / 2 - 5;
+  const inner = outer * 0.6;
+  const mid = (outer + inner) / 2;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Smooth 1° hue ring, drawn with overlapping segments so no seams appear.
+  ctx.lineWidth = outer - inner;
+  for (let hue = 0; hue < 360; hue += 1) {
+    const start = ((hue - 90 - 1) * Math.PI) / 180;
+    const end = ((hue - 90 + 1) * Math.PI) / 180;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mid, start, end);
+    ctx.strokeStyle = `hsl(${hue} 92% 52%)`;
+    ctx.stroke();
+  }
+
+  const op = currentWheel();
+  const params = op ? op.params : DEFAULT_WHEEL;
+  const strength = Math.min(1, Math.max(0, params.strength));
+  const angle = ((params.hue - 90) * Math.PI) / 180;
+
+  // Central swatch hints at the chosen hue; it is muted at zero strength.
+  ctx.beginPath();
+  ctx.arc(cx, cy, inner * 0.72, 0, Math.PI * 2);
+  ctx.globalAlpha = 0.55 + strength * 0.45;
+  ctx.fillStyle = `hsl(${params.hue} 80% 52%)`;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(0,0,0,0.18)";
+  ctx.stroke();
+
+  const hx = cx + Math.cos(angle) * mid;
+  const hy = cy + Math.sin(angle) * mid;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 9, 0, Math.PI * 2);
+  ctx.fillStyle = `hsl(${params.hue} 100% 50%)`;
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(0,0,0,0.35)";
+  ctx.stroke();
+}
+
+function syncWheelControls(): void {
+  const op = currentWheel();
+  const params = op ? op.params : DEFAULT_WHEEL;
+  const percent = Math.round(params.strength * 100);
+
+  wheelStrength.value = String(percent);
+  wheelStrengthOut.textContent = `${percent}%`;
+  wheelHint.textContent =
+    percent > 0
+      ? `${Math.round(params.hue)}° tint at ${percent}%`
+      : "Drag the ring · 0% leaves the photo untouched";
+
+  drawWheel();
+}
+
+function setWheelHueFromEvent(event: PointerEvent): void {
+  if (!project) return;
+  const op = ensureWheelOp();
+  if (!op) return;
+
+  op.params.hue = Math.round(wheelHueFromEvent(event));
+  // A ring click with zero strength would look broken, so give it a default.
+  if (op.params.strength <= 0.0001) op.params.strength = 0.35;
+
+  syncWheelControls();
+  scheduleAutosave();
+  void render();
+}
+
+function wheelPointerDown(event: PointerEvent): void {
+  if (!project) return;
+  wheelDrag = true;
+  wheelCanvas.setPointerCapture(event.pointerId);
+  setWheelHueFromEvent(event);
+}
+
+function wheelPointerMove(event: PointerEvent): void {
+  if (!wheelDrag) return;
+  setWheelHueFromEvent(event);
+}
+
+function wheelPointerUp(): void {
+  if (!wheelDrag) return;
+  wheelDrag = false;
+  commitCurrent();
 }
 
 /* ---------------------------------------------------------------------- HSL */
@@ -2246,6 +2394,50 @@ curveCanvas.addEventListener("pointermove", curvePointerMove);
 curveCanvas.addEventListener("pointerup", curvePointerUp);
 curveCanvas.addEventListener("pointercancel", curvePointerUp);
 curveCanvas.addEventListener("dblclick", removeCurvePoint);
+
+wheelCanvas.addEventListener("pointerdown", wheelPointerDown);
+wheelCanvas.addEventListener("pointermove", wheelPointerMove);
+wheelCanvas.addEventListener("pointerup", wheelPointerUp);
+wheelCanvas.addEventListener("pointercancel", wheelPointerUp);
+
+wheelCanvas.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (!project) return;
+  event.preventDefault();
+  const op = ensureWheelOp();
+  if (!op) return;
+  const step = event.key === "ArrowRight" ? 5 : -5;
+  op.params.hue = (op.params.hue + step + 360) % 360;
+  if (op.params.strength <= 0.0001) op.params.strength = 0.35;
+  syncWheelControls();
+  commitCurrent();
+});
+
+wheelStrength.addEventListener("input", () => {
+  if (!project) return;
+  const op = ensureWheelOp();
+  if (!op) return;
+  op.params.strength = Number(wheelStrength.value) / 100;
+  syncWheelControls();
+  scheduleAutosave();
+  void render();
+});
+wheelStrength.addEventListener("change", () => commitCurrent());
+
+wheelResetBtn.addEventListener("click", () => {
+  if (!project) return;
+  const layer = activeLayer(project);
+  if (!layer || !layer.ops.some((op) => op.kind === "wheel")) {
+    toast("No colour wheel to reset", "warn");
+    return;
+  }
+  const next = structuredClone(project);
+  const target = activeLayer(next);
+  if (!target) return;
+  target.ops = target.ops.filter((op) => op.kind !== "wheel");
+  commit(next);
+  toast("Colour wheel reset");
+});
 
 /* ---------------------------------------------------------------------- HSL */
 

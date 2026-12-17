@@ -5,6 +5,8 @@ import { FILTER_PRESETS, applyFilter } from "../src/core/filters";
 import { History } from "../src/core/history";
 import { applyDistortion } from "../src/core/distort";
 import { applyWobble } from "../src/core/wobble";
+import { applyWheel, hueDelta, isNeutralWheel } from "../src/core/wheel";
+import { hslToRgb, rgbToHsl } from "../src/core/hsl";
 import {
   AUTOSAVE_KEY,
   autosave,
@@ -415,6 +417,51 @@ describe("crop geometry", () => {
     expect(s.h).toBe(300);
     expect(s.x).toBe(50);
     expect(s.y).toBe(0);
+  });
+});
+
+describe("colour wheel", () => {
+  it("treats zero strength as neutral", () => {
+    expect(isNeutralWheel({ hue: 210, strength: 0 })).toBe(true);
+    const p = pixel(200, 40, 10);
+    applyWheel(p, { hue: 120, strength: 0 });
+    expect([...p]).toEqual([200, 40, 10, 255]);
+  });
+
+  it("steers a saturated hue toward the target", () => {
+    const p = pixel(255, 0, 0);
+    applyWheel(p, { hue: 120, strength: 1 });
+    expect(p[1]).toBeGreaterThan(p[0]);
+    expect(p[1]).toBeGreaterThan(p[2]);
+  });
+
+  it("leaves grey pixels alone because they carry no hue", () => {
+    const p = pixel(90, 90, 90);
+    applyWheel(p, { hue: 300, strength: 1 });
+    expect([...p]).toEqual([90, 90, 90, 255]);
+  });
+
+  it("keeps HSL lightness stable so tonal shape survives", () => {
+    const before = pixel(220, 60, 30);
+    const after = pixel(220, 60, 30);
+    const [, , lBefore] = rgbToHsl(before[0] / 255, before[1] / 255, before[2] / 255);
+    applyWheel(after, { hue: 200, strength: 0.6 });
+    const [, , lAfter] = rgbToHsl(after[0] / 255, after[1] / 255, after[2] / 255);
+    expect(Math.abs(lAfter - lBefore)).toBeLessThan(0.03);
+  });
+
+  it("measures hue delta along the shortest arc", () => {
+    expect(hueDelta(350, 10)).toBe(20);
+    expect(hueDelta(10, 350)).toBe(-20);
+    expect(hueDelta(0, 180)).toBe(-180);
+  });
+});
+
+describe("hsl conversion", () => {
+  it("maps degree hues to the expected primaries", () => {
+    expect(hslToRgb(0, 1, 0.5)).toEqual([1, 0, 0]);
+    expect(hslToRgb(120, 1, 0.5)).toEqual([0, 1, 0]);
+    expect(hslToRgb(240, 1, 0.5)).toEqual([0, 0, 1]);
   });
 });
 

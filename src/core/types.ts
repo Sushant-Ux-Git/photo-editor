@@ -187,6 +187,17 @@ export function defaultHslBands(): HslBands {
   return bands;
 }
 
+/* --- colour wheel --- */
+
+export interface WheelParams {
+  /** Target hue in degrees, 0..360. */
+  hue: number;
+  /** 0..1; zero leaves every pixel untouched. */
+  strength: number;
+}
+
+export const DEFAULT_WHEEL: WheelParams = { hue: 30, strength: 0 };
+
 /* --- colour balance --- */
 
 export interface BalanceAxis {
@@ -259,6 +270,7 @@ export type Op =
   | ({ id: string; kind: "curves"; channels: CurveChannels } & MaskedOp)
   | ({ id: string; kind: "hsl"; bands: HslBands } & MaskedOp)
   | ({ id: string; kind: "balance"; params: BalanceParams } & MaskedOp)
+  | ({ id: string; kind: "wheel"; params: WheelParams } & MaskedOp)
   | ({
       id: string;
       kind: "lut";
@@ -277,7 +289,7 @@ export type Op =
   | ({ id: string; kind: "filter"; preset: string; intensity: number; recipe?: FilterRecipe } & MaskedOp)
   | { id: string; kind: "crop"; rect: CropRect };
 
-export type MaskableKind = "adjust" | "curves" | "hsl" | "balance" | "lut" | "filter";
+export type MaskableKind = "adjust" | "curves" | "hsl" | "balance" | "wheel" | "lut" | "filter";
 
 export type MaskableOp = Extract<Op, { kind: MaskableKind }>;
 
@@ -287,6 +299,7 @@ export function isMaskable(op: Op): op is MaskableOp {
     op.kind === "curves" ||
     op.kind === "hsl" ||
     op.kind === "balance" ||
+    op.kind === "wheel" ||
     op.kind === "lut" ||
     op.kind === "filter"
   );

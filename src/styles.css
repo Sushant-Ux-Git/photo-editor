@@ -1169,6 +1169,31 @@ button.danger:hover:not(:disabled) {
   touch-action: none;
 }
 
+.wheel-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.wheel-canvas {
+  display: block;
+  width: min(176px, 100%);
+  height: auto;
+  border-radius: 50%;
+  background: var(--surface-2);
+  touch-action: none;
+  cursor: grab;
+}
+
+.wheel-canvas:active {
+  cursor: grabbing;
+}
+
+.wheel-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .mini { padding: 4px 9px; font-size: 12px; }
 
 details.section {

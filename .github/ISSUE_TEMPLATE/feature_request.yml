@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a new tool or an improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the editing task you cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it look and behave?
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Project fit
+      options:
+        - label: It can work fully on-device without new runtime dependencies
+        - label: It does not require copying assets or code from another product
+        - label: I checked that it is not already in the README or docs/features.md

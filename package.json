@@ -1,9 +1,28 @@
 {
   "name": "photo-editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Original mobile-style photo editor prototype",
+  "description": "Offline-first browser photo editor with a document scanner, metadata cleaner, colour wheel, before/after export and PWA support. Zero runtime dependencies.",
+  "license": "MIT",
+  "author": "Sushant Karn",
+  "homepage": "https://github.com/Sushant-Ux-Git/photo-editor#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sushant-Ux-Git/photo-editor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Sushant-Ux-Git/photo-editor/issues"
+  },
+  "keywords": [
+    "photo-editor",
+    "image-editing",
+    "pwa",
+    "offline",
+    "canvas",
+    "exif",
+    "document-scanner"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

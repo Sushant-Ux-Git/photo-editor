@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] — 2026-12-14
+
+### Added
+
+- **Colour wheel** in the Colour tool, beside Curves: drag the ring to pick a
+  hue, strength 0–100 %, keyboard nudging, reset, mask support, undo and
+  autosave. Saturation and HSL lightness are preserved, so it tints colour
+  without flattening contrast.
+- Unit tests for the wheel and for HSL degree-to-RGB conversion.
+- Open-source project files: MIT licence, contributing guide, security policy,
+  code of conduct, issue and pull-request templates, CI workflow and this
+  changelog.
+
+### Fixed
+
+- `hslToRgb` treated degree hues as 0–1 turns, so the HSL mixer turned pixels
+  black for every hue other than red. It now normalises degrees correctly,
+  which also makes the new colour wheel accurate.
+
+### Security
+
+- Content-Security-Policy with SHA-256 script hashes, HSTS, `X-Frame-Options`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin` and
+  a camera-only Permissions-Policy.
+
+## [0.1.0] — 2026-12-13
+
+Baseline of the working editor.
+
+- Import by button, drag-and-drop, paste or `.photo.json` project.
+- Non-destructive edits: rotate, flip, crop, wobble, local distortion, light and
+  colour adjustments, curves, HSL mixer, colour balance, `.cube` LUTs, masks.
+- Built-in looks with live thumbnails, intensity blending and custom looks.
+- Document camera with page detection, perspective crop, sharpening and
+  upscaling — original code, no OpenCV/jscanify.
+- On-device Enhance in a Web Worker with OffscreenCanvas tiles.
+- Before/after wipe with GIF and browser-native video export.
+- EXIF/XMP/IPTC metadata cleaner with GPS warning and tag-free downloads.
+- Installable PWA: manifest, versioned service worker, offline badge, IndexedDB
+  autosave and offline exports.
+- Light, dark and system themes across editor, camera, compare and metadata
+  pages, including 320 px layouts.
+- Cloudflare Pages deployment with hardened headers.
+
+[0.2.0]: https://github.com/Sushant-Ux-Git/photo-editor/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Sushant-Ux-Git/photo-editor/releases/tag/v0.1.0

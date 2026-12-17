@@ -8,11 +8,17 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Replaced the toolbar theme dropdown with a tactile squash toggle (sun/moon
-  icons, sliding knob, `role="switch"` + `aria-checked`) on both the editor and
-  the metadata cleaner page. Tapping flips between light and dark; a legacy
-  stored `system` choice still tracks the OS until the first tap.
-- Service worker cache bumped to `v14`.
+- Replaced the toolbar theme control with a three-position squash slider:
+  moon on the left (dark), knob resting in the centre (system default) and sun
+  on the right (light). Drag to choose a side; a plain tap springs back to the
+  centred system theme. `role="slider"` with `aria-valuetext` and
+  Arrow/Home/End/Enter keyboard support, on both the editor and metadata
+  cleaner pages.
+- Tool sliders now fill their track with the accent colour, squash on press and
+  preview live through a `requestAnimationFrame`-coalesced fast render (lower
+  preview cap, skipping histogram and full UI sync) before committing a full
+  render on release.
+- Service worker cache bumped to `v15`.
 
 ## [0.2.0] — 2026-12-14
 

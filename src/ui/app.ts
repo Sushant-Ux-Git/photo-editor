@@ -59,6 +59,7 @@ import { loadImage, renderProject } from "../core/render";
 import { openCameraScan } from "./camera";
 import { downloadBlob } from "./download";
 import { applyTheme, loadTheme, saveTheme, watchSystemTheme, type ThemeChoice } from "./theme";
+import { setupThemeSlider } from "./themeSlider";
 
 const $ = <T extends HTMLElement>(selector: string): T => {
   const el = document.querySelector<T>(selector);
@@ -562,7 +563,51 @@ window.addEventListener("pagehide", () => {
 
 /* ------------------------------------------------------------------- render */
 
-async function render(): Promise<void> {
+/** Lower-resolution cap used while a control is being dragged. */
+function interactiveCap(): number {
+  return Math.min(previewCap(), 1024);
+}
+
+let liveFrame = 0;
+let liveBusy = false;
+let liveQueued = false;
+
+function cancelLiveRender(): void {
+  if (liveFrame) {
+    cancelAnimationFrame(liveFrame);
+    liveFrame = 0;
+  }
+  liveQueued = false;
+}
+
+/** Coalesces rapid slider input into one lightweight render per frame. */
+function scheduleLiveRender(): void {
+  if (liveFrame) return;
+  liveFrame = requestAnimationFrame(() => {
+    liveFrame = 0;
+    void pumpLiveRender();
+  });
+}
+
+async function pumpLiveRender(): Promise<void> {
+  if (liveBusy) {
+    liveQueued = true;
+    return;
+  }
+  liveBusy = true;
+  try {
+    await render({ fast: true });
+  } finally {
+    liveBusy = false;
+    if (liveQueued) {
+      liveQueued = false;
+      scheduleLiveRender();
+    }
+  }
+}
+
+async function render(options: { fast?: boolean } = {}): Promise<void> {
+  if (!options.fast) cancelLiveRender();
   const seq = ++renderSeq;
 
   if (!project) {
@@ -571,7 +616,8 @@ async function render(): Promise<void> {
     return;
   }
 
-  const canvas = await renderProject(project, previewCap());
+  const cap = options.fast ? interactiveCap() : previewCap();
+  const canvas = await renderProject(project, cap);
   if (seq !== renderSeq) return;
 
   if (!canvas) {
@@ -591,6 +637,12 @@ async function render(): Promise<void> {
   overlay.width = view.width;
   overlay.height = view.height;
 
+  if (options.fast) {
+    // Keep drag frames cheap: skip the histogram, curves redraw and full UI sync.
+    drawOverlay();
+    return;
+  }
+
   const image = ctx?.getImageData(0, 0, view.width, view.height);
   curveHistogram = image ? luminanceHistogram(image.data) : null;
 
@@ -601,6 +653,30 @@ async function render(): Promise<void> {
 }
 
 /* -------------------------------------------------------------------- UI sync */
+
+/** Paints the filled portion of a range track via the --fill custom property. */
+function paintRange(input: HTMLInputElement): void {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const value = Number(input.value);
+  const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  input.style.setProperty("--fill", `${Math.max(0, Math.min(100, pct))}%`);
+}
+
+function paintAllRanges(): void {
+  for (const input of document.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
+    paintRange(input);
+  }
+}
+
+document.addEventListener(
+  "input",
+  (event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === "range") paintRange(target);
+  },
+  true,
+);
 
 function syncUi(): void {
   undoBtn.disabled = !history?.canUndo;
@@ -657,6 +733,7 @@ function syncUi(): void {
     status.title = "";
     drawCurves();
     syncWheelControls();
+    paintAllRanges();
     return;
   }
 
@@ -673,6 +750,7 @@ function syncUi(): void {
 
   drawCurves();
   syncWheelControls();
+  paintAllRanges();
 }
 
 function commit(next: Project): void {
@@ -935,7 +1013,7 @@ function applyLiveAdjustment(key: SliderKey, value: number): void {
   adjust.params[key] = value;
   project = next;
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 }
 
 function applyLiveWobble(key: WobbleKey, value: number): void {
@@ -953,7 +1031,7 @@ function applyLiveWobble(key: WobbleKey, value: number): void {
   wobble.params[key] = value;
   project = next;
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 }
 
 function currentDistortion(): OpOf<"distortion"> | null {
@@ -977,7 +1055,7 @@ function applyLiveDistortion(key: DistortKey, value: number): void {
   op.params[key] = value;
   project = next;
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 }
 
 function pushOp(op: Op): void {
@@ -1430,7 +1508,7 @@ function setWheelHueFromEvent(event: PointerEvent): void {
 
   syncWheelControls();
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 }
 
 function wheelPointerDown(event: PointerEvent): void {
@@ -1752,7 +1830,7 @@ function setLiveFilterIntensity(amount: number): void {
   op.intensity = amount;
   project = next;
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 }
 
 function captureRecipe(): FilterRecipe | null {
@@ -2080,7 +2158,7 @@ function moveDistortionCenter(event: PointerEvent, op: OpOf<"distortion">): void
   if (!distortFrame) {
     distortFrame = requestAnimationFrame(() => {
       distortFrame = 0;
-      void render();
+      scheduleLiveRender();
     });
   }
 }
@@ -2420,7 +2498,7 @@ wheelStrength.addEventListener("input", () => {
   op.params.strength = Number(wheelStrength.value) / 100;
   syncWheelControls();
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 });
 wheelStrength.addEventListener("change", () => commitCurrent());
 
@@ -2469,7 +2547,7 @@ for (const key of ["hue", "saturation", "luminance"] as const) {
     if (!op) return;
     op.bands[hslBand][key] = value;
     scheduleAutosave();
-    void render();
+    scheduleLiveRender();
   });
   input.addEventListener("change", () => commitCurrent());
 
@@ -2489,6 +2567,7 @@ hslBandSelect.value = hslBand;
 hslBandSelect.addEventListener("change", () => {
   hslBand = hslBandSelect.value as HslBandName;
   syncHslSliders();
+  paintAllRanges();
 });
 
 /* ------------------------------------------------------------------ balance */
@@ -2522,7 +2601,7 @@ for (const key of ["cr", "mg", "yb"] as const) {
     if (!op) return;
     op.params[balanceRange][key] = value;
     scheduleAutosave();
-    void render();
+    scheduleLiveRender();
   });
   input.addEventListener("change", () => commitCurrent());
 
@@ -2535,6 +2614,7 @@ for (const key of ["cr", "mg", "yb"] as const) {
 balanceRangeSelect.addEventListener("change", () => {
   balanceRange = balanceRangeSelect.value as typeof balanceRange;
   syncBalanceSliders();
+  paintAllRanges();
 });
 
 balPreserve.addEventListener("change", () => {
@@ -2595,7 +2675,7 @@ lutStrength.addEventListener("input", () => {
   op.strength = percent / 100;
   project = next;
   scheduleAutosave();
-  void render();
+  scheduleLiveRender();
 });
 lutStrength.addEventListener("change", () => commitCurrent());
 
@@ -3018,36 +3098,18 @@ compareOpenBtn.addEventListener("click", () => {
 
 /* ------------------------------------------------------------------ theme */
 
-function syncThemeToggle(choice: ThemeChoice, resolved: "dark" | "light"): void {
-  const isDark = resolved === "dark";
-  const next = isDark ? "light" : "dark";
-  themeToggle.setAttribute("aria-checked", String(isDark));
-  themeToggle.setAttribute(
-    "aria-label",
-    choice === "system"
-      ? `Theme: following system (${resolved}). Switch to ${next}`
-      : `Theme: ${resolved}. Switch to ${next}`,
-  );
-  themeToggle.title =
-    choice === "system"
-      ? `Following the system preference (currently ${resolved}) — click to switch to ${next}`
-      : `Switch to ${next} theme`;
-}
+const themeSlider = setupThemeSlider(themeToggle, (choice, announce) => {
+  saveTheme(localStorage, choice);
+  setTheme(choice, announce);
+});
 
 function setTheme(choice: ThemeChoice, announce = false): void {
   themeChoice = choice;
   const resolved = applyTheme(choice);
-  syncThemeToggle(choice, resolved);
+  themeSlider.sync(choice, resolved);
   const label = choice === "system" ? `System (${resolved})` : resolved === "light" ? "Light" : "Dark";
   if (announce) toast(`Theme · ${label}`, "info", "theme");
 }
-
-themeToggle.addEventListener("click", () => {
-  const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  const next: ThemeChoice = current === "light" ? "dark" : "light";
-  saveTheme(localStorage, next);
-  setTheme(next, true);
-});
 
 /* -------------------------------------------------------------- shortcuts */
 
@@ -3174,7 +3236,7 @@ setTheme(themeChoice);
 watchSystemTheme(
   () => themeChoice,
   (resolved) => {
-    syncThemeToggle("system", resolved);
+    themeSlider.sync("system", resolved);
     toast(`Theme · System (${resolved})`, "info", "theme");
   },
 );

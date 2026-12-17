@@ -270,8 +270,9 @@ button.accent-outline:hover:not(:disabled) {
 
 .theme-label { color: var(--muted); font-size: 12px; }
 
-/* Theme squash toggle: a sliding knob with sun/moon icons. The knob squashes
-   while pressed and springs back when it lands, so the switch feels tactile. */
+/* Three-position theme slider: moon (dark) on the left, sun (light) on the
+   right, knob resting in the centre for the system default. Drag to choose;
+   tap to spring back to the centre. The knob squashes while dragged. */
 button.theme-toggle {
   display: inline-flex;
   align-items: center;
@@ -281,6 +282,9 @@ button.theme-toggle {
   border-radius: var(--radius-pill);
   background: transparent;
   line-height: 0;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 button.theme-toggle:hover:not(:disabled) {
@@ -294,17 +298,17 @@ button.theme-toggle:active:not(:disabled) { transform: none; }
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  width: 58px;
+  width: 68px;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--control);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
 }
 .theme-toggle:hover .theme-toggle-track,
 .theme-toggle:focus-visible .theme-toggle-track {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--line));
 }
 .theme-toggle-knob {
   position: absolute;
@@ -316,11 +320,18 @@ button.theme-toggle:active:not(:disabled) { transform: none; }
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-  transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1), width 0.14s ease;
+  transform: translateX(19px);
+  transition: transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1), scale 0.16s ease,
+    background-color 0.2s ease;
 }
-.theme-toggle[aria-checked="true"] .theme-toggle-knob { transform: translateX(26px); }
-.theme-toggle:active .theme-toggle-knob { width: 30px; }
-.theme-toggle[aria-checked="true"]:active .theme-toggle-knob { transform: translateX(20px); }
+.theme-toggle[data-mode="dark"] .theme-toggle-knob { transform: translateX(0px); }
+.theme-toggle[data-mode="system"] .theme-toggle-knob { transform: translateX(19px); }
+.theme-toggle[data-mode="light"] .theme-toggle-knob { transform: translateX(38px); }
+.theme-toggle.dragging .theme-toggle-knob {
+  transition: background-color 0.2s ease;
+  scale: 1.18 0.84;
+}
+.theme-toggle:not(.dragging):active .theme-toggle-knob { scale: 1.18 0.84; }
 
 .theme-icon {
   position: relative;
@@ -330,10 +341,10 @@ button.theme-toggle:active:not(:disabled) { transform: none; }
   color: var(--muted);
   transition: color 0.2s ease, transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.theme-toggle[aria-checked="false"] .theme-icon-sun,
-.theme-toggle[aria-checked="true"] .theme-icon-moon { color: var(--accent-text); }
-.theme-toggle[aria-checked="false"] .theme-icon-sun { transform: rotate(0deg) scale(1.08); }
-.theme-toggle[aria-checked="true"] .theme-icon-moon { transform: rotate(-12deg) scale(1.08); }
+.theme-toggle[data-mode="dark"] .theme-icon-moon,
+.theme-toggle[data-mode="light"] .theme-icon-sun { color: var(--accent-text); }
+.theme-toggle[data-mode="dark"] .theme-icon-moon { transform: scale(1.08) rotate(-8deg); }
+.theme-toggle[data-mode="light"] .theme-icon-sun { transform: scale(1.08) rotate(10deg); }
 
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle-knob,
@@ -633,12 +644,18 @@ input[type="range"] {
   background: transparent;
   cursor: pointer;
   accent-color: var(--accent);
+  touch-action: pan-y;
+  --fill: 50%;
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: var(--radius-pill);
-  background: var(--track);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--fill),
+    var(--track) var(--fill) 100%
+  );
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -651,7 +668,7 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 50%;
   background: var(--range-thumb);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 36%, transparent);
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
 input[type="range"]:hover::-webkit-slider-thumb,
@@ -659,11 +676,22 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   transform: scale(1.12);
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent);
 }
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+input[type="range"]:disabled { cursor: not-allowed; }
+input[type="range"]:disabled::-webkit-slider-thumb { box-shadow: none; }
 
 input[type="range"]::-moz-range-track {
   height: 6px;
   border-radius: var(--radius-pill);
   background: var(--track);
+}
+input[type="range"]::-moz-range-progress {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 
 input[type="range"]::-moz-range-thumb {
@@ -673,6 +701,21 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
   background: var(--range-thumb);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 36%, transparent);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+input[type="range"]:hover::-moz-range-thumb,
+input[type="range"]:focus-visible::-moz-range-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+input[type="range"]:active::-moz-range-thumb {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  input[type="range"]::-webkit-slider-thumb,
+  input[type="range"]::-moz-range-thumb { transition: none; }
 }
 
 /* --- built-in filter looks --- */

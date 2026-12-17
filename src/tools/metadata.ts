@@ -15,6 +15,7 @@ import {
 } from "../core/privacy";
 import { downloadBlob } from "../ui/download";
 import { applyTheme, loadTheme, saveTheme, watchSystemTheme, type ThemeChoice } from "../ui/theme";
+import { setupThemeSlider } from "../ui/themeSlider";
 
 const $ = <T extends Element>(selector: string): T => {
   const element = document.querySelector<T>(selector);
@@ -525,35 +526,17 @@ window.addEventListener("paste", (event) => {
 
 let themeChoice: ThemeChoice = storage ? loadTheme(storage) : "system";
 
-function syncThemeToggle(choice: ThemeChoice, resolved: "dark" | "light"): void {
-  const isDark = resolved === "dark";
-  const next = isDark ? "light" : "dark";
-  themeToggle.setAttribute("aria-checked", String(isDark));
-  themeToggle.setAttribute(
-    "aria-label",
-    choice === "system"
-      ? `Theme: following system (${resolved}). Switch to ${next}`
-      : `Theme: ${resolved}. Switch to ${next}`,
-  );
-  themeToggle.title =
-    choice === "system"
-      ? `Following the system preference (currently ${resolved}) — click to switch to ${next}`
-      : `Switch to ${next} theme`;
-}
+const themeSlider = setupThemeSlider(themeToggle, (choice, announce) => {
+  if (storage) saveTheme(storage, choice);
+  setTheme(choice, announce);
+});
 
 function setTheme(choice: ThemeChoice, announce = false): void {
   themeChoice = choice;
   const resolved = applyTheme(choice);
-  syncThemeToggle(choice, resolved);
+  themeSlider.sync(choice, resolved);
   if (announce) toast(`Theme · ${choice === "system" ? `System (${resolved})` : resolved === "light" ? "Light" : "Dark"}`);
 }
-
-themeToggle.addEventListener("click", () => {
-  const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  const next: ThemeChoice = current === "light" ? "dark" : "light";
-  if (storage) saveTheme(storage, next);
-  setTheme(next, true);
-});
 
 /* ------------------------------------------------------------------ offline */
 
@@ -620,7 +603,7 @@ setTheme(themeChoice);
 watchSystemTheme(
   () => themeChoice,
   (resolved) => {
-    syncThemeToggle("system", resolved);
+    themeSlider.sync("system", resolved);
   },
 );
 syncUi();

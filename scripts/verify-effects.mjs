@@ -166,11 +166,19 @@ await page.screenshot({ path: "docs/m2-23-distortion-bulge.png" });
 await setRange("#dist-strength", -70);
 const pinchSig = await signature();
 
-// Light theme view of the same panel.
+// Light theme view of the same panel: drag the theme slider to the sun side.
 const currentlyLight = await page.evaluate(
   () => document.documentElement.dataset.theme === "light",
 );
-if (!currentlyLight) await page.click("#themeToggle");
+if (!currentlyLight) {
+  const box = await page.locator("#themeToggle").boundingBox();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 34, cy, { steps: 6 });
+  await page.mouse.up();
+}
 await page.waitForTimeout(500);
 await page.screenshot({ path: "docs/m2-24-distortion-light.png" });
 

@@ -29,17 +29,36 @@ const snapshot = () =>
       panel,
       toolbar,
       stored: localStorage.getItem("photo-editor:theme"),
-      toggle: document.querySelector("#themeToggle")?.getAttribute("aria-checked") ?? null,
+      mode: document.querySelector("#themeToggle")?.dataset.mode ?? null,
+      valueNow: document.querySelector("#themeToggle")?.getAttribute("aria-valuenow") ?? null,
+      valueText: document.querySelector("#themeToggle")?.getAttribute("aria-valuetext") ?? "",
       toggleLabel: document.querySelector("#themeToggle")?.getAttribute("aria-label") ?? "",
       toggleTitle: document.querySelector("#themeToggle")?.getAttribute("title") ?? "",
       legacySelect: !!document.querySelector("#theme"),
     };
   });
 
+const dragTheme = async (target) => {
+  const box = await page.locator("#themeToggle").boundingBox();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + (target === "light" ? 34 : -34), cy, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+};
+
 const choose = async (value) => {
-  const current = await page.evaluate(() => document.documentElement.dataset.theme);
-  if (current !== value) await page.click("#themeToggle");
-  await page.waitForTimeout(120);
+  const stored = await page.evaluate(() => localStorage.getItem("photo-editor:theme"));
+  if (stored === value) return;
+  if (value === "system") {
+    const box = await page.locator("#themeToggle").boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  } else {
+    await dragTheme(value);
+  }
+  await page.waitForTimeout(140);
 };
 
 // Every tool is visible in the tray, so selecting one is a single click.
@@ -88,10 +107,20 @@ try {
     return {
       tag: el?.tagName,
       role: el?.getAttribute("role"),
-      checked: el?.getAttribute("aria-checked"),
+      mode: el?.dataset.mode,
+      valueNow: el?.getAttribute("aria-valuenow"),
+      valueText: el?.getAttribute("aria-valuetext"),
       hasSelect: !!document.querySelector("#theme"),
     };
   });
+
+  // Dragging picks an explicit theme; a plain tap springs back to system.
+  await dragTheme("light");
+  results.dragToLight = await snapshot();
+  const box = await page.locator("#themeToggle").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(160);
+  results.tapResetsToSystem = await snapshot();
   results.themeToast = await page.locator(".toast").last().textContent();
   results.helpTopRight = await page.evaluate(() => {
     const bar = document.querySelector(".toolbar").getBoundingClientRect();

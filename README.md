@@ -72,7 +72,7 @@ The complete, current inventory lives in [docs/features.md](docs/features.md).
 - An always-visible **Editing tools** tray keeps all six tools (Adjust / Colour /
   Looks / Transform / Effects / Mask) one click away; each panel opens one
   collapsible group at a time, plus `?` shortcut help
-- Light, dark, or system theme from the toolbar dropdown
+- Light, dark, or system theme from the toolbar slider
 - Destructive actions ask first and list their consequences; every action
   confirms itself with a short toast
 
@@ -270,16 +270,20 @@ away:
 
 ## Theme
 
-The **theme toggle** in the toolbar is a squash switch with sun and moon icons:
+The **theme slider** in the toolbar is a three-position squash switch:
 
-- Tap it to flip between **Light** (white panels on a light-grey page, dark
-  text) and **Dark** (the original dark surface). The knob slides across,
-  squashes while pressed and springs back, and the choice is stored in
-  `localStorage`.
-- Existing users who still have **System** stored keep following the operating
-  system's light/dark preference live until their first tap, which pins the
-  opposite explicit theme.
-- The same switch appears on the editor and the metadata cleaner page.
+- **Centre (default)** — system theme: follows the operating system's
+  light/dark preference and updates live if the OS switches while the app is
+  open. Fresh installs start here.
+- **Drag right toward the sun** — light theme.
+- **Drag left toward the moon** — dark theme.
+- **Tap without dragging** — springs back to the centre and returns to the
+  system theme. The knob squashes while dragged and snaps with a spring on
+  release; the choice is stored in `localStorage`.
+- Keyboard: `ArrowLeft`/`ArrowRight` step between dark, system and light,
+  `Home`/`End` jump to the ends, and `Enter`/`Space` reset to system. The
+  control exposes `role="slider"` with `aria-valuetext`.
+- The same slider appears on the editor and the metadata cleaner page.
 
 A tiny inline script resolves the theme before first paint, which avoids a dark
 flash for light-mode users.
@@ -447,8 +451,11 @@ text/stickers/collage, and licensed ONNX inference. Rendering is still CPU
 - Crop is axis-aligned and applied to the post-transform image.
 - Aspect presets snap the selection to the ratio; after integer rounding the
   exported pixel dimensions can differ from the exact ratio by at most 1 px.
-- Wobble and local distortion are re-sampled per render, so dragging their
-  sliders on a very large image can feel heavy; both are normal undoable ops.
+- Tool sliders preview live through a `requestAnimationFrame`-coalesced fast
+  render (lower preview cap, no histogram or full UI sync) and commit a full
+  render on release, so dragging stays responsive; wobble and local distortion
+  still re-sample every pixel, so they remain the heaviest controls on very
+  large images.
 - Before/after clips are a fixed two-second wipe with no audio. Video is encoded
   by the browser and capped at 1280 px; GIF is capped at 720 px, 20 frames and a
   256-colour palette, so smooth gradients can band despite dithering.

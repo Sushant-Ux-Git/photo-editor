@@ -99,7 +99,9 @@ count. All edits are non-destructive and undoable.
 
 ## Themes, offline and shell
 
-- Light, dark and system themes from the toolbar, persisted.
+- Light/dark squash toggle in the toolbar (with sun/moon icons, springy knob and
+  `aria-checked` switch semantics); legacy stored "system" choice still follows
+  the OS live until the first tap. Persisted.
 - Same tokens shared by editor, dialogs, camera, compare and metadata.
 - Installable PWA: manifest, service worker shell cache, runtime asset cache and
   cached `.wasm` / `.onnx` models.

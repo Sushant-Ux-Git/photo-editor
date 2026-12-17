@@ -46,11 +46,26 @@
           >
             Offline ready
           </span>
-          <select id="theme" aria-label="Theme" title="Theme">
-            <option value="system">System</option>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-          </select>
+          <button
+            id="themeToggle"
+            class="theme-toggle"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            aria-label="Theme: light. Switch to dark"
+            title="Switch to dark theme"
+          >
+            <span class="theme-toggle-track" aria-hidden="true">
+              <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2.5v2.2M12 19.3v2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M2.5 12h2.2M19.3 12h2.2M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />
+              </svg>
+              <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M20.6 14.6A8.9 8.9 0 0 1 9.4 3.4a8.9 8.9 0 1 0 11.2 11.2Z" />
+              </svg>
+              <span class="theme-toggle-knob"></span>
+            </span>
+          </button>
           <button
             id="shortcutsBtn"
             class="icon-btn"

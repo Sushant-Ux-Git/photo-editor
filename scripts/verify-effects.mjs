@@ -167,7 +167,10 @@ await setRange("#dist-strength", -70);
 const pinchSig = await signature();
 
 // Light theme view of the same panel.
-await page.locator("#theme").selectOption("light");
+const currentlyLight = await page.evaluate(
+  () => document.documentElement.dataset.theme === "light",
+);
+if (!currentlyLight) await page.click("#themeToggle");
 await page.waitForTimeout(500);
 await page.screenshot({ path: "docs/m2-24-distortion-light.png" });
 

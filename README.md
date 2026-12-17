@@ -270,16 +270,19 @@ away:
 
 ## Theme
 
-The **Theme** dropdown in the toolbar has three choices:
+The **theme toggle** in the toolbar is a squash switch with sun and moon icons:
 
-- **Light** — white panels on a light-grey page, dark text.
-- **Dark** — the original dark surface.
-- **System** — follows the operating system's light/dark preference. It also
-  updates live if the OS switches mode while the app is open.
+- Tap it to flip between **Light** (white panels on a light-grey page, dark
+  text) and **Dark** (the original dark surface). The knob slides across,
+  squashes while pressed and springs back, and the choice is stored in
+  `localStorage`.
+- Existing users who still have **System** stored keep following the operating
+  system's light/dark preference live until their first tap, which pins the
+  opposite explicit theme.
+- The same switch appears on the editor and the metadata cleaner page.
 
-The choice is stored in `localStorage`, so it survives reloads. A tiny inline
-script resolves the theme before first paint, which avoids a dark flash for
-light-mode users.
+A tiny inline script resolves the theme before first paint, which avoids a dark
+flash for light-mode users.
 
 ## Offline, install and on-device enhance
 

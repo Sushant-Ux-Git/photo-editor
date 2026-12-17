@@ -29,12 +29,16 @@ const snapshot = () =>
       panel,
       toolbar,
       stored: localStorage.getItem("photo-editor:theme"),
-      select: document.querySelector("#theme").value,
+      toggle: document.querySelector("#themeToggle")?.getAttribute("aria-checked") ?? null,
+      toggleLabel: document.querySelector("#themeToggle")?.getAttribute("aria-label") ?? "",
+      toggleTitle: document.querySelector("#themeToggle")?.getAttribute("title") ?? "",
+      legacySelect: !!document.querySelector("#theme"),
     };
   });
 
 const choose = async (value) => {
-  await page.selectOption("#theme", value);
+  const current = await page.evaluate(() => document.documentElement.dataset.theme);
+  if (current !== value) await page.click("#themeToggle");
   await page.waitForTimeout(120);
 };
 
@@ -67,7 +71,11 @@ try {
   await page.waitForTimeout(150);
   results.explicitLightIgnoresDarkOs = await snapshot();
 
-  await choose("system");
+  // "system" still works for users who had it stored, and the toggle reflects
+  // the resolved theme; a click from system pins the opposite explicit choice.
+  await page.evaluate(() => localStorage.setItem("photo-editor:theme", "system"));
+  await page.reload({ waitUntil: "load" });
+  await page.locator("#emptyImport").waitFor({ state: "visible" });
   results.systemOnDarkOs = await snapshot();
 
   await page.emulateMedia({ colorScheme: "light" });
@@ -75,9 +83,15 @@ try {
   results.systemTracksOsLive = await snapshot();
   await page.screenshot({ path: "docs/m2-theme-system.png" });
 
-  results.selectOptions = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("#theme option")).map((o) => o.value),
-  );
+  results.toggleA11y = await page.evaluate(() => {
+    const el = document.querySelector("#themeToggle");
+    return {
+      tag: el?.tagName,
+      role: el?.getAttribute("role"),
+      checked: el?.getAttribute("aria-checked"),
+      hasSelect: !!document.querySelector("#theme"),
+    };
+  });
   results.themeToast = await page.locator(".toast").last().textContent();
   results.helpTopRight = await page.evaluate(() => {
     const bar = document.querySelector(".toolbar").getBoundingClientRect();
@@ -158,7 +172,7 @@ try {
   await page.waitForTimeout(200);
   results.narrow = await page.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - window.innerWidth,
-    themeSelect: document.querySelector("#theme").getBoundingClientRect().toJSON(),
+    themeToggle: document.querySelector("#themeToggle").getBoundingClientRect().toJSON(),
     help: document.querySelector("#shortcutsBtn").getBoundingClientRect().toJSON(),
     toolTray: document.querySelector("#tabs").getBoundingClientRect().toJSON(),
   }));

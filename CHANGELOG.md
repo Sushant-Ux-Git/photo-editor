@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Replaced the toolbar theme dropdown with a tactile squash toggle (sun/moon
+  icons, sliding knob, `role="switch"` + `aria-checked`) on both the editor and
+  the metadata cleaner page. Tapping flips between light and dark; a legacy
+  stored `system` choice still tracks the OS until the first tap.
+- Service worker cache bumped to `v14`.
+
 ## [0.2.0] — 2026-12-14
 
 ### Added

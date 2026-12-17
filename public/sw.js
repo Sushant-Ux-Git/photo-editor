@@ -12,7 +12,7 @@
  * a service worker cannot see requests made before it took control.
  */
 
-const VERSION = "v13";
+const VERSION = "v14";
 const CACHE = `photo-editor-shell-${VERSION}`;
 const SHELL = [
   "/",

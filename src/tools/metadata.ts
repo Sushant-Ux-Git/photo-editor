@@ -47,7 +47,7 @@ const unreadableEl = $<HTMLParagraphElement>("#metaUnreadable");
 const dropzone = $<HTMLDivElement>("#metaDrop");
 const toasts = $<HTMLDivElement>("#metaToasts");
 const offlineBadge = $<HTMLSpanElement>("#metaOffline");
-const themeSelect = $<HTMLSelectElement>("#theme");
+const themeToggle = $<HTMLButtonElement>("#themeToggle");
 const infoSection = $<HTMLDetailsElement>("#metaInfo");
 const optionsSection = $<HTMLDetailsElement>("#metaOptions");
 
@@ -525,19 +525,34 @@ window.addEventListener("paste", (event) => {
 
 let themeChoice: ThemeChoice = storage ? loadTheme(storage) : "system";
 
-function setTheme(choice: ThemeChoice, announce = false): void {
-  themeChoice = choice;
-  themeSelect.value = choice;
-  const resolved = applyTheme(choice);
-  themeSelect.title =
-    choice === "system" ? `Following the system preference (${resolved})` : `${choice} theme`;
-  if (announce) toast(`Theme · ${choice === "system" ? `System (${resolved})` : choice}`);
+function syncThemeToggle(choice: ThemeChoice, resolved: "dark" | "light"): void {
+  const isDark = resolved === "dark";
+  const next = isDark ? "light" : "dark";
+  themeToggle.setAttribute("aria-checked", String(isDark));
+  themeToggle.setAttribute(
+    "aria-label",
+    choice === "system"
+      ? `Theme: following system (${resolved}). Switch to ${next}`
+      : `Theme: ${resolved}. Switch to ${next}`,
+  );
+  themeToggle.title =
+    choice === "system"
+      ? `Following the system preference (currently ${resolved}) — click to switch to ${next}`
+      : `Switch to ${next} theme`;
 }
 
-themeSelect.addEventListener("change", () => {
-  const choice = themeSelect.value as ThemeChoice;
-  if (storage) saveTheme(storage, choice);
-  setTheme(choice, true);
+function setTheme(choice: ThemeChoice, announce = false): void {
+  themeChoice = choice;
+  const resolved = applyTheme(choice);
+  syncThemeToggle(choice, resolved);
+  if (announce) toast(`Theme · ${choice === "system" ? `System (${resolved})` : resolved === "light" ? "Light" : "Dark"}`);
+}
+
+themeToggle.addEventListener("click", () => {
+  const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  const next: ThemeChoice = current === "light" ? "dark" : "light";
+  if (storage) saveTheme(storage, next);
+  setTheme(next, true);
 });
 
 /* ------------------------------------------------------------------ offline */
@@ -605,7 +620,7 @@ setTheme(themeChoice);
 watchSystemTheme(
   () => themeChoice,
   (resolved) => {
-    themeSelect.title = `Following the system preference (currently ${resolved})`;
+    syncThemeToggle("system", resolved);
   },
 );
 syncUi();

@@ -135,7 +135,7 @@ const confirmBody = $<HTMLDivElement>("#confirmBody");
 const confirmOk = $<HTMLButtonElement>("#confirmOk");
 const confirmExtra = $<HTMLButtonElement>("#confirmExtra");
 const toasts = $<HTMLDivElement>("#toasts");
-const themeSelect = $<HTMLSelectElement>("#theme");
+const themeToggle = $<HTMLButtonElement>("#themeToggle");
 const offlineBadge = $<HTMLSpanElement>("#offlineBadge");
 const projectMenu = $<HTMLDetailsElement>("#projectMenu");
 
@@ -3018,22 +3018,35 @@ compareOpenBtn.addEventListener("click", () => {
 
 /* ------------------------------------------------------------------ theme */
 
+function syncThemeToggle(choice: ThemeChoice, resolved: "dark" | "light"): void {
+  const isDark = resolved === "dark";
+  const next = isDark ? "light" : "dark";
+  themeToggle.setAttribute("aria-checked", String(isDark));
+  themeToggle.setAttribute(
+    "aria-label",
+    choice === "system"
+      ? `Theme: following system (${resolved}). Switch to ${next}`
+      : `Theme: ${resolved}. Switch to ${next}`,
+  );
+  themeToggle.title =
+    choice === "system"
+      ? `Following the system preference (currently ${resolved}) — click to switch to ${next}`
+      : `Switch to ${next} theme`;
+}
+
 function setTheme(choice: ThemeChoice, announce = false): void {
   themeChoice = choice;
-  themeSelect.value = choice;
   const resolved = applyTheme(choice);
-  themeSelect.title =
-    choice === "system"
-      ? `Following the system preference (currently ${resolved})`
-      : `${choice === "light" ? "Light" : "Dark"} theme`;
-  const label = choice === "system" ? `System (${resolved})` : choice === "light" ? "Light" : "Dark";
+  syncThemeToggle(choice, resolved);
+  const label = choice === "system" ? `System (${resolved})` : resolved === "light" ? "Light" : "Dark";
   if (announce) toast(`Theme · ${label}`, "info", "theme");
 }
 
-themeSelect.addEventListener("change", () => {
-  const choice = themeSelect.value as ThemeChoice;
-  saveTheme(localStorage, choice);
-  setTheme(choice, true);
+themeToggle.addEventListener("click", () => {
+  const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  const next: ThemeChoice = current === "light" ? "dark" : "light";
+  saveTheme(localStorage, next);
+  setTheme(next, true);
 });
 
 /* -------------------------------------------------------------- shortcuts */
@@ -3157,12 +3170,11 @@ function registerServiceWorker(): void {
 /* ------------------------------------------------------------------- startup */
 
 themeChoice = loadTheme(localStorage);
-themeSelect.value = themeChoice;
 setTheme(themeChoice);
 watchSystemTheme(
   () => themeChoice,
   (resolved) => {
-    themeSelect.title = `Following the system preference (currently ${resolved})`;
+    syncThemeToggle("system", resolved);
     toast(`Theme · System (${resolved})`, "info", "theme");
   },
 );

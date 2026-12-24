@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Smart suggestions** at the top of Adjust. A pure, model-free analysis
+  (`src/core/suggest.ts`) samples up to 16,000 evenly spaced preview pixels and
+  reads brightness, tonal range, clipped shadows/highlights, saturation and the
+  colour cast of near-neutral tones. It offers up to four ranked one-tap
+  actions: tuned **Smart enhance** through the existing tiled worker, exposure,
+  highlight recovery, shadow lift, contrast, vibrance, temperature and tint.
+  The panel refreshes after every edit, shows a "looks balanced" note when no
+  strong fix applies, runs fully offline with no new dependency, and every tap
+  applies as a normal undoable edit. 16 new unit tests cover the analysis rules
+  and clamping.
+
 ### Changed
 
 - Replaced the toolbar theme control with a three-position squash slider:
@@ -25,7 +38,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preview live through a `requestAnimationFrame`-coalesced fast render (lower
   preview cap, skipping histogram and full UI sync) before committing a full
   render on release.
-- Service worker cache bumped to `v16`.
+- Service worker cache bumped to `v17`.
 
 ## [0.2.0] — 2026-12-14
 

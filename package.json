@@ -37,6 +37,7 @@
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:camera": "node scripts/verify-camera.mjs",
     "verify:compare": "node scripts/verify-compare.mjs",
+    "verify:suggest": "node scripts/verify-suggest.mjs",
     "verify:metadata": "node scripts/verify-metadata.mjs",
     "icons": "node scripts/make-icons.mjs"
   },

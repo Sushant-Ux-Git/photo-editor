@@ -30,6 +30,7 @@ npm run verify:offline # installs the worker, goes offline, checks IndexedDB + e
 npm run verify:ui      # checks the organised toolbar, menus and collapsible groups
 npm run verify:camera  # ribbon camera, capture, page crop/upscale, mobile and offline
 npm run verify:compare # before/after slider, GIF + video export, fallback, mobile and offline
+npm run verify:suggest # smart suggestions refresh, undo, slider fill and tuned enhance worker
 npm run verify:metadata # EXIF list, GPS warning, clean download, handoff, preference and offline
 npm run icons    # regenerates the original PWA icons
 ```
@@ -63,6 +64,10 @@ The complete, current inventory lives in [docs/features.md](docs/features.md).
   plus saved custom looks
 - Undo/redo (buttons + Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y), 30-step history
 - Autosave to IndexedDB with a localStorage fallback; restore on reload
+- **Smart suggestions** in Adjust: model-free on-device light and colour
+  analysis offers one-tap fixes (tuned smart enhance, exposure, highlight
+  recovery, shadow lift, contrast, vibrance, white balance) that refresh after
+  each edit and apply as normal undoable steps
 - On-device **Enhance** in a Web Worker (OffscreenCanvas, tiled) with strength
   control, removal and undo
 - Installable offline app: web manifest, service worker shell cache, offline
@@ -216,8 +221,8 @@ page for any JPEG, PNG or WebP.
 public/     manifest.json, sw.js, original PWA icons
 src/core/   pure logic (adjust, balance, crop, curves, distort, enhance,
             enhance-runner, exif, filters, gif, history, hsl, idb, lut, mask,
-            presets, privacy, project, render, resample, scanner, types, wheel,
-            wobble)
+            presets, privacy, project, render, resample, scanner, suggest,
+            types, wheel, wobble)
 src/ui/     DOM wiring, document camera and theme resolution
 src/tools/  metadata.ts — standalone metadata page
 src/workers/enhance.worker.ts  OffscreenCanvas tile worker
@@ -321,6 +326,13 @@ The app is a PWA and works after one successful load:
 - The toolbar badge shows **Offline ready** while online and **Offline · cached**
   after the network drops. If service workers are unavailable the badge stays
   hidden and the rest of the editor still works.
+- **Smart suggestions** at the top of Adjust read the rendered preview locally
+  (at most 16,000 evenly sampled pixels, no network, no model). They measure
+  brightness, tonal range, clipped shadows/highlights, colourfulness and the
+  cast of near-neutral tones, then offer up to four ranked one-tap actions:
+  tuned **Smart enhance** (same worker pipeline as Enhance), exposure, highlight
+  recovery, shadow lift, contrast, vibrance, temperature or tint. Suggestions
+  refresh after every edit and each tap becomes a normal undoable edit.
 - **Enhance · on-device** applies a model-free pass (opens shadows, recovers
   highlights, lifts muted colour) in a Web Worker using OffscreenCanvas and
   ~512 px tiles, so the page stays responsive. It is a normal undoable op and is
@@ -451,7 +463,9 @@ text/stickers/collage, and licensed ONNX inference. Rendering is still CPU
 - The service worker cache name is versioned. Bump `VERSION` in `public/sw.js`
   when shipping asset changes, otherwise cache-first can serve the previous build.
 - Model files are stored for offline use but are not executed yet; the current
-  Enhance pass is a model-free local heuristic.
+  Enhance pass and smart suggestions are model-free local heuristics. The
+  white-balance suggestion only appears when enough near-neutral pixels exist,
+  and suggestions are optional hints — they never auto-apply.
 - Development mode deliberately uses network-first for Vite modules. The
   cache-first path is the production bundle.
 - Rendering is CPU `ImageData` based; fine for the prototype, with a WebGL2

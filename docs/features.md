@@ -1,7 +1,8 @@
 # Feature inventory
 
-Last verified 2026-12-14 against the local dev server and the production build
-with type-check, 80 unit tests, all browser verifiers and a hardened CSP.
+Last verified 2026-12-24 against the preview build with type-check, 96 unit
+tests, browser checks for the suggestion panel and nested enhance pipeline, and
+a hardened CSP.
 
 ## Import and projects
 
@@ -18,6 +19,11 @@ with type-check, 80 unit tests, all browser verifiers and a hardened CSP.
 The **Editing tools** tray shows all six tools at once; one click switches tools.
 
 - **Adjust**
+  - **Smart suggestions** panel (on-device, model-free): up to four ranked
+    one-tap actions — tuned Smart enhance via the tiled worker, exposure,
+    highlight recovery, shadow lift, contrast, vibrance, temperature and tint —
+    from local histograms and colour-cast statistics, refreshed after each edit
+    and applied as normal undoable edits. Balanced photos show a no-fixes hint.
   - Light: exposure, contrast, highlights, shadows, whites, blacks.
   - Colour: saturation, vibrance, temperature, tint.
   - Detail: clarity, sharpness.
@@ -60,7 +66,8 @@ count. All edits are non-destructive and undoable.
 - Undo and redo buttons plus Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y.
 - 30-step history.
 - **Reset edits** behind the **More** menu, with confirmation.
-- Undoable crop, wobble, distortion, enhance, look, curves, LUT and mask changes.
+- Undoable crop, wobble, distortion, enhance, smart suggestion, look, curves,
+  LUT and mask changes.
 
 ## Export and compare
 

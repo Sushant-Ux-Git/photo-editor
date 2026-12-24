@@ -323,3 +323,38 @@ first-time users. The supplied sketch shows the tray expanded directly under an
   scroll up to change tools. This is the trade-off requested by the sketch.
 - ADR-004's single-switcher decision is superseded; the one-row toolbar from that
   ADR still stands.
+
+## ADR-010 - Smart enhance suggestions use local statistics, not a bundled model (2026-12-24)
+
+**Context.** The app targets low-end phones (2-4 GB RAM, no reliable WebGPU) and
+must stay offline-first, zero-runtime-dependency and strict-CSP. A neural model
+would add a multi-megabyte download, WASM runtime, `wasm-unsafe-eval` CSP change
+and licensing review, while a usable suggestion list only needs coarse light and
+colour measurements from the rendered preview.
+
+**Decision.**
+
+- Add `src/core/suggest.ts`: pure, DOM-free, deterministic analysis that samples
+  up to 16,000 evenly spaced pixels of the preview (about 4 ms on desktop) and
+  returns brightness, tonal percentiles, clipped shadow/highlight shares,
+  saturation and a white-balance cast measured only from near-neutral pixels.
+- Map statistics to at most four ranked suggestions: tuned **Smart enhance**
+  (reuses the existing tiled enhance worker with per-photo parameters) plus
+  adjustment deltas for exposure, highlights, shadows, contrast, vibrance,
+  temperature and tint. Suggest white balance only when near-neutral samples
+  exist; never vibrance for black-and-white photos.
+- Recompute after every full render, show the panel at the top of Adjust and
+  apply a tapped suggestion as a normal undoable edit (`commit` or the worker
+  path), adding deltas to the existing adjustment op and clamping to slider
+  limits. Suggestions never auto-apply; a balanced photo shows no fixes.
+- No runtime dependency, model file, network call or CSP change is introduced.
+
+**Consequences.**
+
+- Suggestions work offline on every device and stay safe for low-end hardware;
+  the cost is a small, immediate render-time scan and a re-render after a tap.
+- Heuristics can be wrong on deliberately stylised or heavily filtered photos;
+  that is acceptable because suggestions are optional, labelled as on-device
+  hints, and undoable.
+- Upgrading to a licensed model later stays possible behind the worker API
+  without changing the UI card format.

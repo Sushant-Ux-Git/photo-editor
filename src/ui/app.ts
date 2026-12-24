@@ -56,6 +56,11 @@ import {
   serializeProject,
 } from "../core/project";
 import { loadImage, renderProject } from "../core/render";
+import {
+  mergeAdjustmentSuggestion,
+  suggestEnhancements,
+  type EnhanceSuggestion,
+} from "../core/suggest";
 import { openCameraScan } from "./camera";
 import { downloadBlob } from "./download";
 import { applyTheme, loadTheme, saveTheme, watchSystemTheme, type ThemeChoice } from "./theme";
@@ -89,6 +94,8 @@ const cropHint = $<HTMLParagraphElement>("#cropHint");
 const cropRatioSelect = $<HTMLSelectElement>("#cropRatio");
 const removeBtn = $<HTMLButtonElement>("#removeImage");
 const adjustments = $<HTMLDivElement>("#adjustments");
+const suggestList = $<HTMLDivElement>("#suggestList");
+const suggestHint = $<HTMLParagraphElement>("#suggestHint");
 const wobblePanel = $<HTMLDivElement>("#wobble");
 const distortPanel = $<HTMLDivElement>("#distort");
 const distortKindSelect = $<HTMLSelectElement>("#distortKind");
@@ -645,6 +652,7 @@ async function render(options: { fast?: boolean } = {}): Promise<void> {
 
   const image = ctx?.getImageData(0, 0, view.width, view.height);
   curveHistogram = image ? luminanceHistogram(image.data) : null;
+  updateSuggestions(image ?? null);
 
   outputDims = computeOutputDims();
   drawOverlay();
@@ -729,6 +737,7 @@ function syncUi(): void {
   syncEnhance();
 
   if (!project) {
+    updateSuggestions(null);
     status.textContent = "No image loaded";
     status.title = "";
     drawCurves();
@@ -1067,6 +1076,117 @@ function pushOp(op: Op): void {
   commit(next);
 }
 
+/* ------------------------------------------------------- smart suggestions */
+
+let currentSuggestions: EnhanceSuggestion[] = [];
+let suggestionSignature: string | null = null;
+
+function renderSuggestionState(
+  suggestions: EnhanceSuggestion[],
+  hasImage: boolean,
+): void {
+  currentSuggestions = suggestions;
+  const signature = JSON.stringify([
+    hasImage,
+    suggestions.map((item) => [item.id, item.label, item.detail]),
+  ]);
+  if (signature === suggestionSignature) return;
+  suggestionSignature = signature;
+
+  const fragment = document.createDocumentFragment();
+  for (const suggestion of suggestions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `suggest-card${suggestion.apply.type === "enhance" ? " primary" : ""}`;
+    button.dataset.id = suggestion.id;
+    button.title = `${suggestion.label} — ${suggestion.detail}`;
+    const label = document.createElement("strong");
+    label.textContent = suggestion.label;
+    const detail = document.createElement("small");
+    detail.textContent = suggestion.detail;
+    button.append(label, detail);
+    fragment.appendChild(button);
+  }
+  suggestList.replaceChildren(fragment);
+
+  if (!hasImage) {
+    suggestHint.textContent =
+      "Import a photo to get one-tap fixes based on its light and colour. Nothing leaves this browser.";
+  } else if (suggestions.length === 0) {
+    suggestHint.textContent =
+      "Looks balanced — no strong fixes found. You can still refine it with the controls below.";
+  } else {
+    suggestHint.textContent =
+      "Tuned locally from this photo's light and colour. Tap one to apply — every suggestion is undoable.";
+  }
+}
+
+function updateSuggestions(image: ImageData | null): void {
+  if (!image) {
+    renderSuggestionState([], false);
+    return;
+  }
+  const suggestions = suggestEnhancements(image.data, image.width, image.height, 4);
+  renderSuggestionState(suggestions, true);
+}
+
+function syncSuggestionButtons(): void {
+  const disabled = !project || enhancing;
+  for (const button of suggestList.querySelectorAll<HTMLButtonElement>("button")) {
+    button.disabled = disabled;
+  }
+}
+
+async function applySuggestion(id: string): Promise<void> {
+  if (!project || enhancing) return;
+  const suggestion = currentSuggestions.find((item) => item.id === id);
+  if (!suggestion) return;
+  const next = structuredClone(project);
+  const layer = activeLayer(next);
+  if (!layer) return;
+
+  if (suggestion.apply.type === "adjust") {
+    let adjust = lastOp(layer, "adjust");
+    if (!adjust) {
+      adjust = { id: newId("op"), kind: "adjust", params: { ...DEFAULT_ADJUSTMENTS } };
+      layer.ops.push(adjust);
+    }
+    adjust.params = mergeAdjustmentSuggestion(adjust.params, suggestion.apply.changes);
+    commit(next);
+    syncSliders();
+    toast(`Applied · ${suggestion.label}`, "info", "suggest");
+    return;
+  }
+
+  const params = { ...suggestion.apply.params };
+  const existing = lastOp(layer, "enhance");
+  if (existing) existing.params = params;
+  else layer.ops.push({ id: newId("op"), kind: "enhance", params });
+
+  enhancing = true;
+  enhanceApplyBtn.textContent = "Enhancing…";
+  enhanceApplyBtn.disabled = true;
+  enhanceRemoveBtn.disabled = true;
+  syncSuggestionButtons();
+  try {
+    await commitAndRender(next);
+    toast(`Applied · ${suggestion.label}`, "info", "suggest");
+  } finally {
+    enhancing = false;
+    enhanceApplyBtn.textContent = "Apply enhance";
+    syncEnhance();
+    syncSuggestionButtons();
+  }
+}
+
+suggestList.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const button = target.closest<HTMLButtonElement>(".suggest-card");
+  if (!button || button.disabled) return;
+  void applySuggestion(button.dataset.id ?? "");
+});
+
 /* ------------------------------------------------------------------ enhance */
 
 function currentEnhance(): OpOf<"enhance"> | null {
@@ -1085,6 +1205,7 @@ function syncEnhance(): void {
   enhanceStrengthOut.textContent = `${Math.round(Number(enhanceStrength.value))}%`;
   enhanceApplyBtn.disabled = !project || enhancing;
   enhanceRemoveBtn.disabled = !project || enhancing || !op;
+  syncSuggestionButtons();
 }
 
 /** Commits an async-op edit once the worker render has finished. */
@@ -1140,6 +1261,7 @@ enhanceApplyBtn.addEventListener("click", () => {
     enhanceApplyBtn.textContent = "Enhancing…";
     enhanceApplyBtn.disabled = true;
     enhanceRemoveBtn.disabled = true;
+    syncSuggestionButtons();
     try {
       await commitAndRender(next);
       toast("Enhance applied · local and offline", "info", "enhance");

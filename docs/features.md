@@ -1,18 +1,53 @@
 # Feature inventory
 
-Last verified 2026-12-24 against the preview build with type-check, 96 unit
-tests, browser checks for the suggestion panel and nested enhance pipeline, and
-a hardened CSP.
+Last verified 2026-12-25 against the preview build with type-check, 114 unit
+tests, browser checks for the Photos tray and Copy/Paste Preset flow (including
+offline reload), and a hardened CSP.
 
 ## Import and projects
 
 - Import with the toolbar **Import** button, the empty-state **Import image**
-  button, drag and drop anywhere, or paste from the clipboard.
+  button, drag and drop anywhere, or paste from the clipboard. Pick or drop
+  several images at once to fill the Photos tray.
 - Reopen a saved `.photo.json` project (also by dropping it).
-- Autosave to IndexedDB with a localStorage fallback; restore on reload.
+- **Photos tray** under the preview for up to 24 imported photos, with a
+  thumbnail, edit count, **Editing** badge on the active photo and a selection
+  checkbox (all selected by default). **Select all** toggles the tray and shows
+  an indeterminate state for partial selections; **Add photos** appends more
+  without leaving the current photo; click a card to switch photos.
+- Autosave to IndexedDB with a localStorage fallback; restore the tray,
+  selection, active photo and copied preset on reload, including offline. The
+  legacy single-photo autosave is upgraded into the tray on first run.
 - Remove the loaded photo with the **×** on the image box. A confirmation lists
-  what will be discarded first.
+  what will be discarded first. With other photos left, the tray keeps them and
+  opens the neighbour; removing the last photo clears the autosave and restores
+  the empty workspace.
 - Status line shows dimensions, edit count, file name and autosave state.
+
+## Copy Preset / Paste Preset
+
+- **More → Copy Preset** captures the active layer's edits (adjust, curves, HSL,
+  balance, wheel, LUT, looks, geometry, masks, wobble, distortion, enhance) into
+  an offline browser cache: IndexedDB `copiedPreset` key `current` plus a
+  `localStorage` mirror. Copying keeps the menu open and flips the item to
+  **Paste Preset** with an edit-count badge; copying a photo with no edits warns
+  instead of caching an empty preset.
+- While the source photo is open, further edits refresh the cached preset
+  automatically. Opening a different edited photo adds **Copy preset from this
+  photo** to replace the cached preset.
+- **More → Paste Preset** applies the cached preset to every ticked photo, one
+  photo at a time, with a visible progress bar (current photo, `done / total`
+  count, fill and ARIA progressbar values) instead of a blocking spinner.
+  Targets whose edits already match the preset (typically the source) are
+  skipped; the bar finishes with applied, matched and failed counts, then hides
+  after a few seconds.
+- Pasting replaces only the target's active-layer edit stack with fresh op ids;
+  each photo keeps its own source bitmap, dimensions, name and other layers.
+  Editing controls, tray checkboxes and keyboard shortcuts lock while the batch
+  runs and unlock when it finishes.
+- Each pasted photo keeps its own undo step, including photos edited while not
+  open; switch to a photo and press Undo to revert its paste. A zero-selection
+  paste shows a warning and does not start a batch.
 
 ## Editing tools (always visible)
 
@@ -144,6 +179,8 @@ node scripts/verify-offline.mjs
 node scripts/verify-ui.mjs
 node scripts/verify-camera.mjs
 node scripts/verify-compare.mjs
+node scripts/verify-suggest.mjs
+node scripts/verify-preset.mjs
 node scripts/verify-metadata.mjs
 node node_modules/vite/bin/vite.js build
 ```

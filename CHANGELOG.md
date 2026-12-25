@@ -8,6 +8,21 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Copy Preset / Paste Preset** in the **More** menu, with a multi-photo
+  **Photos** tray. Import or drop several images (up to 24) and each gets a
+  thumbnail, edit count, selection checkbox and per-photo undo. Edit a photo and
+  choose **More → Copy Preset**: the item flips to **Paste Preset** with an edit
+  count, and the active layer's edits are cached in IndexedDB (`copiedPreset`)
+  and a `localStorage` mirror so pasting works offline and across reloads.
+  Later edits to the source refresh the cache; editing another photo offers
+  **Copy preset from this photo**. **Select all** (with indeterminate partial
+  state) picks targets, and **Paste Preset** applies the cached edits one photo
+  at a time with a visible progress bar, skipping targets that already match.
+  Pasting replaces only the target's active-layer ops with fresh ids, keeps its
+  pixels, dimensions, name and layers, locks editing while it runs, and leaves
+  each photo with its own undo step (`History.seedPast` covers photos edited
+  while not open). Pure logic in `src/core/batch.ts`, IndexedDB schema v2,
+  18 new unit tests, `verify:preset` browser check and ADR-011.
 - **Smart suggestions** at the top of Adjust. A pure, model-free analysis
   (`src/core/suggest.ts`) samples up to 16,000 evenly spaced preview pixels and
   reads brightness, tonal range, clipped shadows/highlights, saturation and the
@@ -38,7 +53,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preview live through a `requestAnimationFrame`-coalesced fast render (lower
   preview cap, skipping histogram and full UI sync) before committing a full
   render on release.
-- Service worker cache bumped to `v17`.
+- Service worker cache bumped to `v18`.
 
 ## [0.2.0] — 2026-12-14
 

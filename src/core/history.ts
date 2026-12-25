@@ -19,9 +19,20 @@ export class History<T> {
     this.future = [];
   }
 
+  /**
+   * Seeds an earlier state as the undo target without changing the present.
+   * Used when a batch edit is first applied to a photo that is not open, so
+   * switching to it later still offers one-step undo.
+   */
+  seedPast(previous: T): void {
+    this.past.push(structuredClone(previous));
+    if (this.past.length > this.limit) this.past.shift();
+    this.future = [];
+  }
+
   undo(): T | null {
     const prev = this.past.pop();
-    if (!prev) return null;
+    if (prev === undefined) return null;
     this.future.push(structuredClone(this.present));
     this.present = prev;
     return structuredClone(prev);
@@ -29,7 +40,7 @@ export class History<T> {
 
   redo(): T | null {
     const next = this.future.pop();
-    if (!next) return null;
+    if (next === undefined) return null;
     this.past.push(structuredClone(this.present));
     this.present = next;
     return structuredClone(next);

@@ -358,3 +358,65 @@ colour measurements from the rendered preview.
   hints, and undoable.
 - Upgrading to a licensed model later stays possible behind the worker API
   without changing the UI card format.
+
+## ADR-011 - Multi-photo tray and offline Copy/Paste Preset batch (2026-12-25)
+
+**Context.** Users often apply one look or correction across a set of photos.
+The editor was single-photo: importing replaced the open image, and there was no
+way to reuse edits without saving and reopening project files. The feature has
+to work offline, stay safe on low-end phones with 2-4 GB RAM, keep every
+existing single-photo flow (import, autosave, remove, undo, export), and show
+clear progress instead of a blocking spinner.
+
+**Decision.**
+
+- Extend the existing IndexedDB database `photo-editor` from v1 to v2 with two
+  stores: `library` (one validated project per tray entry plus `selected`,
+  `order`, `createdAt`, `updatedAt`) and `copiedPreset` (key `current`). Keep
+  `projects` and `models` untouched so the metadata handoff and existing
+  autosave keep working. Mirror the preset into `localStorage`
+  (`photo-editor:copied-preset:v1`) as a fast offline fallback; IndexedDB
+  remains the durable copy when a payload is too large for the localStorage
+  quota. On startup the newest `copiedAt` wins and both caches are refreshed.
+- Cap the tray at 24 photos. New imports start selected; **Select all** shows an
+  indeterminate state for partial selections. Single-file import keeps its
+  original toast and autosave behaviour; extra files append to the tray.
+  Removing the last photo follows the legacy empty-workspace flow, while
+  removing one of several opens a neighbour.
+- Model the preset as the active layer's ordered ops only, deep-cloned with no
+  pixels. `applyPresetToProject` replaces the target's active-layer ops with
+  fresh op ids and leaves the target's source bitmap, dimensions, name and other
+  layers alone. `opsFingerprint` ignores op ids so a target that already matches
+  (usually the source) is skipped instead of re-rendered.
+- **More → Copy Preset** captures the open photo, stays in the menu and flips
+  the item to **Paste Preset** with an edit-count badge. While the source is
+  active, `persist()` keeps the cached preset in step with later edits. Editing
+  a different photo reveals **Copy preset from this photo**. A zero-edit copy
+  warns and caches nothing.
+- **Paste Preset** walks the selected targets sequentially, awaiting a painted
+  frame (`requestAnimationFrame` + `setTimeout 0`) before and after each photo.
+  The tray's progress bar (`role="progressbar"`, label, `done / total`, fill)
+  updates per step and remains briefly at 100 %. Editing surfaces become `inert`
+  and shortcuts are paused until the batch finishes. Rendering the 224 px
+  thumbnail first validates the decode and supplies the tray preview without a
+  second full render.
+- Per-photo undo: the active photo uses its normal history; switching photos
+  stashes histories in memory (up to 8). Inactive batch targets store their
+  pre-paste project in `pendingPast`, and `History.seedPast` seeds the undo
+  target when the photo is next opened.
+
+**Consequences.**
+
+- Pasting N photos costs N small renders plus N in-memory thumbnail caches and
+  one IndexedDB write per target, bounded by the 24-photo tray. The batch is
+  deliberately paced rather than parallel, so progress is visible and the UI
+  stays responsive on slow devices.
+- A preset is not a pixel template: crop, rotate, distortion centres and masks
+  reuse the source's normalized geometry, so a crop framed for one photo can
+  frame another differently. Presets are browser-local and are not synced
+  between devices.
+- The tray adds memory and IndexedDB usage proportional to photo count; the
+  24-photo cap and lazy thumbnail pump bound it. Existing verifiers (`m1`,
+  `offline`, `ui`, `scroll`, `suggest`, `compare`) remain the regression net,
+  and `verify:preset` covers the new flow end-to-end including an offline
+  reload.

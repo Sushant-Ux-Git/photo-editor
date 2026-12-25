@@ -12,13 +12,37 @@ import { History } from "../core/history";
 import { encodeLutData, parseCube } from "../core/lut";
 import { rasterizeMask } from "../core/mask";
 import {
+  MAX_LIBRARY,
+  applyPresetToProject,
+  createCopiedPreset,
+  editCount,
+  loadActiveEntryLocal,
+  loadAutosaveOwner,
+  loadCopiedPresetLocal,
+  opsFingerprint,
+  parseCopiedPreset,
+  serializeCopiedPreset,
+  snapshotPreset,
+  storeActiveEntryLocal,
+  storeAutosaveOwner,
+  storeCopiedPresetLocal,
+  summarizeSelection,
+  type CopiedPreset,
+} from "../core/batch";
+import {
   clearStoredProject,
+  deleteLibraryEntry,
   deleteModel,
   listModels,
+  loadCopiedPresetJson,
+  loadLibraryEntries,
   loadStoredProject,
+  saveCopiedPresetJson,
+  saveLibraryEntry,
   saveModel,
   saveStoredProject,
   type ModelSummary,
+  type StoredLibraryEntry,
 } from "../core/idb";
 import { loadPresets, storePresets, upsertPreset, type CustomPreset } from "../core/presets";
 import {
@@ -146,6 +170,20 @@ const toasts = $<HTMLDivElement>("#toasts");
 const themeToggle = $<HTMLButtonElement>("#themeToggle");
 const offlineBadge = $<HTMLSpanElement>("#offlineBadge");
 const projectMenu = $<HTMLDetailsElement>("#projectMenu");
+const copyPresetBtn = $<HTMLButtonElement>("#copyPreset");
+const copyPresetLabel = $<HTMLSpanElement>("#copyPresetLabel");
+const recopyPresetBtn = $<HTMLButtonElement>("#recopyPreset");
+const librarySection = $<HTMLElement>("#library");
+const libraryCount = $<HTMLSpanElement>("#libraryCount");
+const libraryHint = $<HTMLParagraphElement>("#libraryHint");
+const selectAllPhotos = $<HTMLInputElement>("#selectAllPhotos");
+const libraryAddBtn = $<HTMLButtonElement>("#libraryAdd");
+const photoStrip = $<HTMLUListElement>("#photoStrip");
+const batchProgress = $<HTMLDivElement>("#batchProgress");
+const batchProgressLabel = $<HTMLSpanElement>("#batchProgressLabel");
+const batchProgressCount = $<HTMLSpanElement>("#batchProgressCount");
+const batchProgressTrack = $<HTMLDivElement>("#batchProgressTrack");
+const batchProgressFill = $<HTMLSpanElement>("#batchProgressFill");
 
 const curveCanvas = $<HTMLCanvasElement>("#curveCanvas");
 const curveChannels = $<HTMLDivElement>("#curveChannels");
@@ -303,6 +341,37 @@ let customPresets: CustomPreset[] = [];
 let themeChoice: ThemeChoice = "system";
 let autosaveTimer = 0;
 
+/* ------------------------------------------------------- Photos tray state */
+
+interface LibraryEntry {
+  id: string;
+  project: Project;
+  selected: boolean;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Imported photos in this browser, shown as the Photos tray and cached offline. */
+let library: LibraryEntry[] = [];
+let activeEntryId: string | null = null;
+/** The copied preset lives in browser memory + IndexedDB + localStorage mirror. */
+let copiedPreset: CopiedPreset | null = null;
+let copiedFingerprint = "";
+let batchBusy = false;
+let batchHideTimer = 0;
+
+/** Recent undo stacks per photo; capped so a full tray stays light in memory. */
+const historiesByPhoto = new Map<string, History<Project>>();
+/** For photos batch-edited while not open: the state before the paste. */
+const pendingPast = new Map<string, Project>();
+
+const THUMB_CAP = 224;
+const MAX_REMEMBERED_HISTORIES = 8;
+const thumbCache = new Map<string, { key: string; url: string }>();
+const thumbTried = new Set<string>();
+let thumbPumpRunning = false;
+
 const sliderEls = new Map<SliderKey, HTMLInputElement>();
 const outputEls = new Map<SliderKey, HTMLOutputElement>();
 const adjustGroupNotes = new Map<string, HTMLSpanElement>();
@@ -364,6 +433,619 @@ function maskTargetOp(p: Project | null): MaskableOp | null {
     if (isMaskable(candidate)) return candidate;
   }
   return null;
+}
+
+/* ---------------------------------------------------------- Photos library */
+
+function activeEntry(): LibraryEntry | null {
+  if (!activeEntryId) return null;
+  return library.find((entry) => entry.id === activeEntryId) ?? null;
+}
+
+function entryById(id: string): LibraryEntry | null {
+  return library.find((entry) => entry.id === id) ?? null;
+}
+
+function toStoredEntry(entry: LibraryEntry): StoredLibraryEntry {
+  return {
+    id: entry.id,
+    project: entry.project,
+    selected: entry.selected,
+    order: entry.order,
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+  };
+}
+
+function nextLibraryOrder(): number {
+  return library.reduce((max, entry) => Math.max(max, entry.order), -1) + 1;
+}
+
+function makeLibraryEntry(next: Project, selected = true): LibraryEntry {
+  const now = Date.now();
+  return {
+    id: newId("photo"),
+    project: next,
+    selected,
+    order: nextLibraryOrder(),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function opsFingerprintOf(p: Project): string {
+  return opsFingerprint(activeLayer(p)?.ops ?? []);
+}
+
+function addLibraryEntry(next: Project, selected = true): LibraryEntry {
+  const entry = makeLibraryEntry(next, selected);
+  library.push(entry);
+  void saveLibraryEntry(toStoredEntry(entry));
+  return entry;
+}
+
+/**
+ * Points the active tray entry at the latest project snapshot and returns it.
+ * Called from persist() on every edit, so the tray edit counts, thumbnails and
+ * batch targets always see the current edits.
+ */
+function syncActiveEntry(snapshot: Project): LibraryEntry | null {
+  const entry = activeEntry();
+  if (!entry) return null;
+  entry.project = snapshot;
+  entry.updatedAt = Date.now();
+  return entry;
+}
+
+/* ---------------------------------------------------- copied preset cache */
+
+function cacheCopiedPreset(preset: CopiedPreset): void {
+  storeCopiedPresetLocal(localStorage, preset);
+  void saveCopiedPresetJson(serializeCopiedPreset(preset));
+}
+
+function syncPresetMenu(): void {
+  copyPresetBtn.disabled = batchBusy;
+  recopyPresetBtn.disabled = batchBusy;
+  if (!copiedPreset) {
+    copyPresetBtn.dataset.mode = "copy";
+    delete copyPresetBtn.dataset.meta;
+    copyPresetLabel.textContent = "Copy Preset";
+    copyPresetBtn.title = "Copy this photo's edits for pasting onto other photos";
+    recopyPresetBtn.hidden = true;
+    return;
+  }
+  const count = copiedPreset.ops.length;
+  const plural = `${count} edit${count === 1 ? "" : "s"}`;
+  copyPresetBtn.dataset.mode = "paste";
+  copyPresetBtn.dataset.meta = plural;
+  copyPresetLabel.textContent = "Paste Preset";
+  copyPresetBtn.title = `Paste the cached preset from ${copiedPreset.sourceName} (${plural}) onto the selected photos`;
+  // The cached preset tracks its source photo automatically, so the explicit
+  // "copy from this photo" helper only appears for a different edited photo.
+  recopyPresetBtn.hidden = !(
+    project &&
+    activeEntryId &&
+    activeEntryId !== copiedPreset.sourceId &&
+    editCount(project) > 0
+  );
+}
+
+function setCopiedPreset(preset: CopiedPreset | null): void {
+  copiedPreset = preset;
+  copiedFingerprint = preset ? opsFingerprint(preset.ops) : "";
+  if (preset) cacheCopiedPreset(preset);
+  syncPresetMenu();
+}
+
+/** Keeps the cached preset in step while its source photo is being edited. */
+function syncPresetFromProject(snapshot: Project): void {
+  if (!copiedPreset || !activeEntryId || copiedPreset.sourceId !== activeEntryId) return;
+  const layer = activeLayer(snapshot);
+  if (!layer || layer.ops.length === 0) return;
+  const fingerprint = opsFingerprint(layer.ops);
+  if (fingerprint === copiedFingerprint) return;
+  copiedPreset = snapshotPreset(snapshot, activeEntryId);
+  copiedFingerprint = fingerprint;
+  cacheCopiedPreset(copiedPreset);
+  syncPresetMenu();
+}
+
+/* ------------------------------------------------- Photos tray rendering */
+
+function photoCardFor(entry: LibraryEntry): HTMLLIElement {
+  const card = document.createElement("li");
+  card.className = "photo-card";
+  card.dataset.id = entry.id;
+
+  const selectLabel = document.createElement("label");
+  selectLabel.className = "photo-select";
+  selectLabel.title = "Include in Paste Preset";
+  const check = document.createElement("input");
+  check.type = "checkbox";
+  check.className = "photo-check";
+  selectLabel.appendChild(check);
+
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "photo-open";
+  const thumb = document.createElement("span");
+  thumb.className = "photo-thumb";
+  const img = document.createElement("img");
+  img.alt = "";
+  img.decoding = "async";
+  img.draggable = false;
+  img.hidden = true;
+  const flag = document.createElement("span");
+  flag.className = "photo-flag";
+  flag.textContent = "Editing";
+  thumb.append(img, flag);
+  const name = document.createElement("span");
+  name.className = "photo-name";
+  const meta = document.createElement("span");
+  meta.className = "photo-meta";
+  open.append(thumb, name, meta);
+  card.append(selectLabel, open);
+
+  check.addEventListener("change", () => {
+    if (batchBusy) {
+      check.checked = entry.selected;
+      return;
+    }
+    entry.selected = check.checked;
+    void saveLibraryEntry(toStoredEntry(entry));
+    syncLibraryUi();
+  });
+  open.addEventListener("click", () => {
+    if (batchBusy) return;
+    void activateEntry(entry.id);
+  });
+  return card;
+}
+
+function updateCardThumb(card: HTMLLIElement, entry: LibraryEntry): void {
+  const img = card.querySelector<HTMLImageElement>(".photo-thumb img");
+  if (!img) return;
+  const cached = thumbCache.get(entry.id);
+  const key = opsFingerprintOf(entry.project);
+  if (cached && cached.key === key) {
+    if (img.dataset.key !== cached.key) {
+      img.src = cached.url;
+      img.dataset.key = cached.key;
+    }
+    img.hidden = false;
+  } else {
+    img.hidden = true;
+  }
+}
+
+function storeThumb(entryId: string, key: string, url: string): void {
+  thumbCache.set(entryId, { key, url });
+  const card = photoStrip.querySelector<HTMLLIElement>(
+    `.photo-card[data-id="${CSS.escape(entryId)}"]`,
+  );
+  const entry = entryById(entryId);
+  if (card && entry) updateCardThumb(card, entry);
+}
+
+function syncLibraryUi(): void {
+  const total = library.length;
+  document.body.classList.toggle("has-library", total > 0);
+  librarySection.hidden = total === 0;
+  libraryCount.textContent = String(total);
+
+  if (total === 0) {
+    if (photoStrip.childElementCount) photoStrip.replaceChildren();
+    batchProgress.hidden = true;
+    selectAllPhotos.checked = false;
+    selectAllPhotos.indeterminate = false;
+    selectAllPhotos.disabled = true;
+    libraryAddBtn.disabled = batchBusy;
+    return;
+  }
+
+  const existing = new Map<string, HTMLLIElement>();
+  for (const child of Array.from(photoStrip.children)) {
+    if (child instanceof HTMLLIElement) existing.set(child.dataset.id ?? "", child);
+  }
+  library.forEach((entry, index) => {
+    let card = existing.get(entry.id);
+    if (card) existing.delete(entry.id);
+    else card = photoCardFor(entry);
+    card.classList.toggle("selected", entry.selected);
+    card.classList.toggle("active", entry.id === activeEntryId);
+    const name = entry.project.name || "Untitled";
+    const check = card.querySelector<HTMLInputElement>(".photo-check");
+    if (check) {
+      check.checked = entry.selected;
+      check.disabled = batchBusy;
+      check.setAttribute("aria-label", `Select ${name} for Paste Preset`);
+    }
+    const open = card.querySelector<HTMLButtonElement>(".photo-open");
+    if (open) {
+      open.disabled = batchBusy;
+      open.title = entry.id === activeEntryId ? `Editing ${name}` : `Edit ${name}`;
+    }
+    const nameEl = card.querySelector<HTMLElement>(".photo-name");
+    if (nameEl) nameEl.textContent = name;
+    const edits = editCount(entry.project);
+    const metaEl = card.querySelector<HTMLElement>(".photo-meta");
+    if (metaEl) metaEl.textContent = `${edits} edit${edits === 1 ? "" : "s"}`;
+    updateCardThumb(card, entry);
+    if (photoStrip.children[index] !== card) {
+      photoStrip.insertBefore(card, photoStrip.children[index] ?? null);
+    }
+  });
+  for (const stale of existing.values()) stale.remove();
+
+  const summary = summarizeSelection(library);
+  selectAllPhotos.disabled = batchBusy;
+  selectAllPhotos.checked = summary.all;
+  selectAllPhotos.indeterminate = summary.some;
+  libraryAddBtn.disabled = batchBusy;
+
+  if (batchBusy) {
+    libraryHint.textContent = "Applying the preset one photo at a time…";
+  } else if (!copiedPreset) {
+    libraryHint.textContent = "Edit a photo, then open More → Copy Preset.";
+  } else if (summary.selected === 0) {
+    libraryHint.textContent =
+      "Preset copied · tick at least one photo, then open More → Paste Preset.";
+  } else {
+    libraryHint.textContent = `Preset ready · ${summary.selected} of ${total} selected · More → Paste Preset.`;
+  }
+}
+
+/* ------------------------------------------------------------- thumbnails */
+
+function flattenThumb(source: HTMLCanvasElement): string | null {
+  try {
+    const out = document.createElement("canvas");
+    out.width = source.width;
+    out.height = source.height;
+    const ctx = out.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#181a24";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(source, 0, 0);
+    return out.toDataURL("image/jpeg", 0.78);
+  } catch {
+    return null;
+  }
+}
+
+function updateActiveThumbFromView(): void {
+  const entry = activeEntry();
+  if (!entry || !project) return;
+  const url = flattenThumb(view);
+  if (url) storeThumb(entry.id, opsFingerprintOf(project), url);
+}
+
+function scheduleThumbs(): void {
+  if (thumbPumpRunning) return;
+  thumbPumpRunning = true;
+  void pumpThumbs();
+}
+
+/** Renders tray thumbnails for photos that are not open, one at a time. */
+async function pumpThumbs(): Promise<void> {
+  try {
+    for (;;) {
+      if (batchBusy) return;
+      const next = library.find((entry) => {
+        if (entry.id === activeEntryId) return false; // the preview supplies its thumb
+        const key = opsFingerprintOf(entry.project);
+        const cached = thumbCache.get(entry.id);
+        if (cached && cached.key === key) return false;
+        return !thumbTried.has(`${entry.id}:${key}`);
+      });
+      if (!next) return;
+      const key = opsFingerprintOf(next.project);
+      const canvas = await renderProject(next.project, THUMB_CAP);
+      if (!entryById(next.id)) continue;
+      const url = canvas ? flattenThumb(canvas) : null;
+      if (url) storeThumb(next.id, key, url);
+      else thumbTried.add(`${next.id}:${key}`);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 30));
+    }
+  } finally {
+    thumbPumpRunning = false;
+  }
+}
+
+/* --------------------------------------------------- switching tray photos */
+
+function rememberHistory(id: string, h: History<Project>): void {
+  historiesByPhoto.delete(id);
+  historiesByPhoto.set(id, h);
+}
+
+function pruneHistories(keepId: string): void {
+  while (historiesByPhoto.size > MAX_REMEMBERED_HISTORIES) {
+    let removed = false;
+    for (const key of historiesByPhoto.keys()) {
+      if (key === keepId) continue;
+      historiesByPhoto.delete(key);
+      removed = true;
+      break;
+    }
+    if (!removed) break;
+  }
+}
+
+async function openEntry(
+  entry: LibraryEntry,
+  options: { selectAdjust?: boolean } = {},
+): Promise<void> {
+  window.clearTimeout(autosaveTimer);
+  if (activeEntryId && activeEntryId !== entry.id) {
+    if (project) persist();
+    if (history) {
+      rememberHistory(activeEntryId, history);
+      pruneHistories(activeEntryId);
+    }
+  }
+
+  activeEntryId = entry.id;
+  storeActiveEntryLocal(localStorage, entry.id);
+  storeAutosaveOwner(localStorage, entry.id);
+
+  let nextHistory = historiesByPhoto.get(entry.id);
+  if (!nextHistory) {
+    nextHistory = new History(entry.project);
+    const previous = pendingPast.get(entry.id);
+    if (previous) {
+      nextHistory.seedPast(previous);
+      pendingPast.delete(entry.id);
+    }
+  }
+  rememberHistory(entry.id, nextHistory);
+  pruneHistories(entry.id);
+  history = nextHistory;
+  project = entry.project;
+
+  exitCropMode();
+  maskMode = "off";
+  maskToolSelect.value = "off";
+  stage.classList.remove("masking");
+  if (placingCenter) setPlacingCenter(false);
+  maskTargetId = null;
+
+  persist();
+  syncSliders();
+  syncHslSliders();
+  syncBalanceSliders();
+  await render();
+  if (options.selectAdjust) selectTab("adjust");
+  void refreshFilterThumbs(true);
+  scheduleThumbs();
+}
+
+async function activateEntry(id: string): Promise<void> {
+  if (batchBusy) return;
+  const entry = entryById(id);
+  if (!entry || id === activeEntryId) return;
+  try {
+    await openEntry(entry);
+  } catch (error) {
+    toast(
+      `Could not open ${entry.project.name || "photo"} — ${error instanceof Error ? error.message : String(error)}`,
+      "warn",
+    );
+  }
+}
+
+/* ------------------------------------------------------- preset batch job */
+
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => window.setTimeout(resolve, 0));
+  });
+}
+
+function setBatchBusy(on: boolean): void {
+  batchBusy = on;
+  document.body.classList.toggle("batch-busy", on);
+  const inert = [
+    document.querySelector<HTMLElement>(".toolbar"),
+    document.querySelector<HTMLElement>(".panel"),
+    stage,
+  ];
+  for (const el of inert) {
+    if (!el) continue;
+    if (on) el.setAttribute("inert", "");
+    else el.removeAttribute("inert");
+  }
+  syncUi();
+}
+
+function setBatchProgress(
+  done: number,
+  total: number,
+  state: "running" | "done",
+  label: string,
+): void {
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  batchProgress.hidden = false;
+  batchProgress.dataset.state = state;
+  batchProgressLabel.textContent = label;
+  batchProgressCount.textContent = `${done} / ${total}`;
+  batchProgressFill.style.width = `${pct}%`;
+  batchProgressTrack.setAttribute("aria-valuenow", String(pct));
+  batchProgressTrack.setAttribute("aria-valuetext", `${done} of ${total} photos`);
+}
+
+async function handleCopyPreset(recopy: boolean): Promise<void> {
+  if (batchBusy) return;
+  if (!project || !activeEntryId) {
+    toast("Import a photo and make an edit first", "warn", "preset");
+    return;
+  }
+  // Flush any live slider change so the preset captures exactly what is shown.
+  persist();
+  const preset = createCopiedPreset(project, activeEntryId);
+  if (!preset) {
+    toast("Make an edit first — there is nothing to copy yet", "warn", "preset");
+    return;
+  }
+  setCopiedPreset(preset);
+  const count = preset.ops.length;
+  toast(
+    `${recopy ? "Preset updated" : "Preset copied"} · ${count} edit${count === 1 ? "" : "s"} cached for offline use`,
+    "info",
+    "preset",
+  );
+  syncLibraryUi();
+}
+
+async function handlePastePreset(): Promise<void> {
+  if (batchBusy) return;
+  if (!copiedPreset) {
+    toast("Copy a preset first — open More → Copy Preset", "warn", "preset");
+    return;
+  }
+  // Flush the open photo first so the cached preset and its tray entry are
+  // up to date before the batch reads them.
+  if (project) persist();
+  const preset = copiedPreset;
+  if (!preset) return;
+  const targets = library.filter((entry) => entry.selected);
+  if (targets.length === 0) {
+    toast("Select at least one photo below, then tap Paste Preset", "warn", "preset");
+    librarySection.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
+  // Leave crop/mask/placement modes before the batch redraws the photos.
+  exitCropMode();
+  maskMode = "off";
+  maskToolSelect.value = "off";
+  stage.classList.remove("masking");
+  if (placingCenter) setPlacingCenter(false);
+  await runBatchPaste(preset, targets);
+}
+
+async function runBatchPaste(preset: CopiedPreset, targets: LibraryEntry[]): Promise<void> {
+  const total = targets.length;
+  window.clearTimeout(batchHideTimer);
+  const presetFp = opsFingerprint(preset.ops);
+  let applied = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  setBatchBusy(true);
+  syncLibraryUi();
+  setBatchProgress(
+    0,
+    total,
+    "running",
+    `Applying preset to ${total} photo${total === 1 ? "" : "s"}…`,
+  );
+  await nextPaint();
+
+  try {
+    for (let i = 0; i < total; i += 1) {
+      const entry = targets[i];
+      if (!entryById(entry.id)) {
+        failed += 1;
+        continue;
+      }
+      setBatchProgress(
+        i,
+        total,
+        "running",
+        `Applying preset · ${i + 1} of ${total} · ${entry.project.name || "photo"}`,
+      );
+      await nextPaint();
+
+      try {
+        if (opsFingerprintOf(entry.project) === presetFp) {
+          skipped += 1;
+        } else {
+          const candidate = applyPresetToProject(entry.project, preset);
+          // Render the small preview first: it verifies the photo still decodes
+          // and becomes the tray thumbnail without a second full render.
+          const thumbCanvas = await renderProject(candidate, THUMB_CAP);
+          if (!thumbCanvas) throw new Error("could not render this photo");
+          const thumbUrl = flattenThumb(thumbCanvas);
+          const candidateFp = opsFingerprintOf(candidate);
+
+          if (entry.id === activeEntryId && project) {
+            project = candidate;
+            history?.push(candidate);
+            persist();
+            syncSliders();
+            syncHslSliders();
+            syncBalanceSliders();
+            await render();
+          } else {
+            const previous = entry.project;
+            entry.project = candidate;
+            entry.updatedAt = Date.now();
+            const remembered = historiesByPhoto.get(entry.id);
+            const earlier = pendingPast.get(entry.id);
+            if (remembered) {
+              remembered.push(candidate);
+            } else if (earlier) {
+              // A second batch paste while this photo stayed closed: build a
+              // real history so every paste remains separately undoable.
+              const seeded = new History(previous);
+              seeded.seedPast(earlier);
+              seeded.push(candidate);
+              rememberHistory(entry.id, seeded);
+              pruneHistories(entry.id);
+              pendingPast.delete(entry.id);
+            } else {
+              pendingPast.set(entry.id, previous);
+            }
+            await saveLibraryEntry(toStoredEntry(entry));
+          }
+          if (thumbUrl) storeThumb(entry.id, candidateFp, thumbUrl);
+          applied += 1;
+        }
+      } catch {
+        failed += 1;
+      }
+
+      const nextName = targets[i + 1]?.project.name || "photo";
+      setBatchProgress(
+        i + 1,
+        total,
+        "running",
+        i + 1 < total
+          ? `Applying preset · ${i + 2} of ${total} · ${nextName}`
+          : "Finishing preset paste…",
+      );
+      syncLibraryUi();
+      await nextPaint();
+    }
+  } finally {
+    setBatchBusy(false);
+  }
+
+  const plural = (n: number): string => `photo${n === 1 ? "" : "s"}`;
+  let doneLabel = `Preset applied · ${applied} ${plural(applied)}`;
+  if (skipped) doneLabel += ` · ${skipped} already matched`;
+  if (failed) doneLabel += ` · ${failed} failed`;
+  if (failed && applied === 0 && skipped === 0) doneLabel = "Preset could not be applied";
+  setBatchProgress(total, total, "done", doneLabel);
+  if (failed > 0) {
+    toast(
+      `Preset pasted · ${applied} applied · ${failed} failed`,
+      "warn",
+      "preset",
+    );
+  } else {
+    toast(
+      `Preset pasted · ${applied} ${plural(applied)}${skipped ? ` · ${skipped} already matched` : ""}`,
+      "info",
+      "preset",
+    );
+  }
+  syncLibraryUi();
+  scheduleThumbs();
+  batchHideTimer = window.setTimeout(() => {
+    if (!batchBusy) batchProgress.hidden = true;
+  }, 5000);
 }
 
 /* ---------------------------------------------------------------- confirm/toast */
@@ -516,9 +1198,17 @@ function computeOutputDims(): { width: number; height: number } {
 function persist(): void {
   if (!project) return;
   const snapshot = project;
+  const entry = syncActiveEntry(snapshot);
+  if (activeEntryId) {
+    storeActiveEntryLocal(localStorage, activeEntryId);
+    storeAutosaveOwner(localStorage, activeEntryId);
+  }
+  syncPresetFromProject(snapshot);
+
   const seq = (persistSeq += 1);
   const localOk = autosave(snapshot, localStorage);
   autosaveWarning = !localOk;
+  if (entry) void saveLibraryEntry(toStoredEntry(entry));
   void saveStoredProject(snapshot).then((idbOk) => {
     if (seq !== persistSeq) return;
     storageMode = idbOk ? "idb" : localOk ? "local" : "none";
@@ -563,9 +1253,17 @@ function scheduleAutosave(): void {
 // asynchronous write as well. Neither can be relied on if the tab is killed,
 // but both cover normal navigation and closing.
 window.addEventListener("pagehide", () => {
-  if (!project) return;
-  autosave(project, localStorage);
-  void saveStoredProject(project);
+  if (project) {
+    const entry = syncActiveEntry(project);
+    syncPresetFromProject(project);
+    autosave(project, localStorage);
+    void saveStoredProject(project);
+    if (entry) void saveLibraryEntry(toStoredEntry(entry));
+  }
+  if (copiedPreset) {
+    storeCopiedPresetLocal(localStorage, copiedPreset);
+    void saveCopiedPresetJson(serializeCopiedPreset(copiedPreset));
+  }
 });
 
 /* ------------------------------------------------------------------- render */
@@ -654,6 +1352,7 @@ async function render(options: { fast?: boolean } = {}): Promise<void> {
   curveHistogram = image ? luminanceHistogram(image.data) : null;
   updateSuggestions(image ?? null);
 
+  updateActiveThumbFromView();
   outputDims = computeOutputDims();
   drawOverlay();
   drawCurves();
@@ -687,49 +1386,56 @@ document.addEventListener(
 );
 
 function syncUi(): void {
-  undoBtn.disabled = !history?.canUndo;
-  redoBtn.disabled = !history?.canRedo;
-  cropApply.disabled = !(selection && selection.w > 8 && selection.h > 8);
-  cropHint.hidden = !cropMode;
-  cropRatioSelect.disabled = !cropMode;
-  removeBtn.hidden = !project;
+  syncPresetMenu();
+  syncLibraryUi();
 
   const hasImage = project !== null;
+  const editable = hasImage && !batchBusy;
+  undoBtn.disabled = !history?.canUndo || batchBusy;
+  redoBtn.disabled = !history?.canRedo || batchBusy;
+  cropApply.disabled = batchBusy || !(selection && selection.w > 8 && selection.h > 8);
+  cropHint.hidden = !cropMode;
+  cropRatioSelect.disabled = batchBusy || !cropMode;
+  removeBtn.hidden = !project;
+  removeBtn.disabled = batchBusy;
+
   if (!hasImage && placingCenter) setPlacingCenter(false);
-  for (const input of sliderEls.values()) input.disabled = !hasImage;
-  for (const input of wobbleEls.values()) input.disabled = !hasImage;
-  for (const input of distortEls.values()) input.disabled = !hasImage;
-  for (const input of hslEls.values()) input.disabled = !hasImage;
-  for (const input of balanceEls.values()) input.disabled = !hasImage;
-  rotLBtn.disabled = !hasImage;
-  rotRBtn.disabled = !hasImage;
-  flipHBtn.disabled = !hasImage;
-  flipVBtn.disabled = !hasImage;
-  cropToggle.disabled = !hasImage;
-  wobbleResetBtn.disabled = !hasImage;
-  distortKindSelect.disabled = !hasImage;
-  distortPlaceBtn.disabled = !hasImage;
-  distortResetBtn.disabled = !hasImage;
-  saveBtn.disabled = !hasImage;
-  exportBtn.disabled = !hasImage;
-  compareOpenBtn.disabled = !hasImage;
-  resetBtn.disabled = !hasImage;
-  hslBandSelect.disabled = !hasImage;
-  balanceRangeSelect.disabled = !hasImage;
-  balPreserve.disabled = !hasImage;
-  lutImportBtn.disabled = !hasImage;
-  maskToolSelect.disabled = !hasImage;
-  maskSize.disabled = !hasImage;
-  maskHardness.disabled = !hasImage;
-  maskOpacity.disabled = !hasImage;
-  maskErase.disabled = !hasImage;
-  maskInvertBtn.disabled = !hasImage;
-  maskClearBtn.disabled = !hasImage;
-  maskShow.disabled = !hasImage;
-  curveResetBtn.disabled = !hasImage;
-  wheelStrength.disabled = !hasImage;
-  wheelResetBtn.disabled = !hasImage;
-  enhanceStrength.disabled = !hasImage || enhancing;
+  for (const input of sliderEls.values()) input.disabled = !editable;
+  for (const input of wobbleEls.values()) input.disabled = !editable;
+  for (const input of distortEls.values()) input.disabled = !editable;
+  for (const input of hslEls.values()) input.disabled = !editable;
+  for (const input of balanceEls.values()) input.disabled = !editable;
+  rotLBtn.disabled = !editable;
+  rotRBtn.disabled = !editable;
+  flipHBtn.disabled = !editable;
+  flipVBtn.disabled = !editable;
+  cropToggle.disabled = !editable;
+  wobbleResetBtn.disabled = !editable;
+  distortKindSelect.disabled = !editable;
+  distortPlaceBtn.disabled = !editable;
+  distortResetBtn.disabled = !editable;
+  saveBtn.disabled = !editable;
+  exportBtn.disabled = !editable;
+  compareOpenBtn.disabled = !editable;
+  resetBtn.disabled = !editable;
+  hslBandSelect.disabled = !editable;
+  balanceRangeSelect.disabled = !editable;
+  balPreserve.disabled = !editable;
+  lutImportBtn.disabled = !editable;
+  maskToolSelect.disabled = !editable;
+  maskSize.disabled = !editable;
+  maskHardness.disabled = !editable;
+  maskOpacity.disabled = !editable;
+  maskErase.disabled = !editable;
+  maskInvertBtn.disabled = !editable;
+  maskClearBtn.disabled = !editable;
+  maskShow.disabled = !editable;
+  curveResetBtn.disabled = !editable;
+  wheelStrength.disabled = !editable;
+  wheelResetBtn.disabled = !editable;
+  enhanceStrength.disabled = !editable || enhancing;
+  cameraScanBtn.disabled = batchBusy;
+  menuScanBtn.disabled = batchBusy;
 
   syncFilters();
   syncMaskTargets();
@@ -939,6 +1645,8 @@ function setupAccordions(root: ParentNode): void {
 function setupProjectMenu(): void {
   for (const button of projectMenu.querySelectorAll("button")) {
     button.addEventListener("click", () => {
+      // Copy Preset stays open so the label change to Paste Preset is visible.
+      if (button.dataset.keepOpen === "true") return;
       projectMenu.open = false;
     });
   }
@@ -1131,7 +1839,7 @@ function updateSuggestions(image: ImageData | null): void {
 }
 
 function syncSuggestionButtons(): void {
-  const disabled = !project || enhancing;
+  const disabled = !project || enhancing || batchBusy;
   for (const button of suggestList.querySelectorAll<HTMLButtonElement>("button")) {
     button.disabled = disabled;
   }
@@ -1203,8 +1911,8 @@ function syncEnhance(): void {
   const op = currentEnhance();
   if (op) enhanceStrength.value = String(Math.round(op.params.strength * 100));
   enhanceStrengthOut.textContent = `${Math.round(Number(enhanceStrength.value))}%`;
-  enhanceApplyBtn.disabled = !project || enhancing;
-  enhanceRemoveBtn.disabled = !project || enhancing || !op;
+  enhanceApplyBtn.disabled = !project || enhancing || batchBusy;
+  enhanceRemoveBtn.disabled = !project || enhancing || batchBusy || !op;
   syncSuggestionButtons();
 }
 
@@ -2872,7 +3580,7 @@ maskClearBtn.addEventListener("click", () => {
 /* ------------------------------------------------------------------- filters */
 
 undoBtn.addEventListener("click", () => {
-  if (!history) return;
+  if (!history || batchBusy) return;
   const state = history.undo();
   if (!state) return;
   project = state;
@@ -2885,7 +3593,7 @@ undoBtn.addEventListener("click", () => {
 });
 
 redoBtn.addEventListener("click", () => {
-  if (!history) return;
+  if (!history || batchBusy) return;
   const state = history.redo();
   if (!state) return;
   project = state;
@@ -2897,44 +3605,115 @@ redoBtn.addEventListener("click", () => {
   syncUi();
 });
 
-$<HTMLButtonElement>("#import").addEventListener("click", () => fileInput.click());
+/** True while the tray's Add photos button is choosing files to append. */
+let addToTrayMode = false;
+
+$<HTMLButtonElement>("#import").addEventListener("click", () => {
+  if (batchBusy) return;
+  addToTrayMode = false;
+  fileInput.click();
+});
+libraryAddBtn.addEventListener("click", () => {
+  if (batchBusy) return;
+  addToTrayMode = true;
+  fileInput.click();
+});
 
 fileInput.addEventListener("change", () => {
-  const file = fileInput.files?.[0];
-  if (file) void openFile(file);
+  const files = Array.from(fileInput.files ?? []);
+  const keepCurrent = addToTrayMode;
+  addToTrayMode = false;
   fileInput.value = "";
+  if (files.length > 0) void openFiles(files, { keepCurrent });
+});
+
+selectAllPhotos.addEventListener("change", () => {
+  if (batchBusy) return;
+  const selected = selectAllPhotos.checked;
+  for (const entry of library) entry.selected = selected;
+  for (const entry of library) void saveLibraryEntry(toStoredEntry(entry));
+  syncLibraryUi();
+});
+
+copyPresetBtn.addEventListener("click", () => {
+  if (batchBusy) return;
+  if (copiedPreset) {
+    projectMenu.open = false;
+    void handlePastePreset();
+    return;
+  }
+  void handleCopyPreset(false);
+});
+
+recopyPresetBtn.addEventListener("click", () => {
+  if (batchBusy) return;
+  projectMenu.open = false;
+  void handleCopyPreset(true);
 });
 
 removeBtn.addEventListener("click", () => {
   void (async () => {
-    if (!project) return;
-    const layer = activeLayer(project);
-    const edits = layer ? layer.ops.length : 0;
+    if (!project || batchBusy) return;
+    const entry = activeEntry();
+    const edits = editCount(project);
+    const remaining = library.filter((item) => item.id !== entry?.id);
 
     const ok = await askConfirm({
       title: "Remove this image?",
       consequences: [
-        `“${project.name}” will be unloaded`,
+        `“${project.name}” will be removed from the Photos tray`,
         edits ? `${edits} edit${edits === 1 ? "" : "s"} will be discarded` : "There are no edits on it",
-        "The autosave will be cleared, so a reload starts empty",
+        remaining.length > 0
+          ? `${remaining.length} other photo${remaining.length === 1 ? "" : "s"} stay in the tray`
+          : "The autosave will be cleared, so a reload starts empty",
         "This cannot be undone",
       ],
       confirmLabel: "Remove image",
       extraLabel: "Save project first",
       onExtra: saveProject,
     });
-    if (!ok) return;
+    if (!ok || !project) return;
 
+    const removingId = entry?.id ?? activeEntryId;
+    const removedIndex = library.findIndex((item) => item.id === removingId);
+    if (removingId) {
+      void deleteLibraryEntry(removingId);
+      historiesByPhoto.delete(removingId);
+      pendingPast.delete(removingId);
+      thumbCache.delete(removingId);
+      for (const key of Array.from(thumbTried)) {
+        if (key.startsWith(`${removingId}:`)) thumbTried.delete(key);
+      }
+    }
+    library = library.filter((item) => item.id !== removingId);
+    activeEntryId = null;
+    project = null;
+    history = null;
+    window.clearTimeout(autosaveTimer);
+    removeBtn.hidden = true;
+
+    if (library.length > 0) {
+      // Other photos remain: open the neighbour (or the first one) instead of
+      // leaving the editor empty, and keep tray selection as it was.
+      const fallback = library[Math.min(Math.max(removedIndex, 0), library.length - 1)];
+      const target = library.find((item) => item.selected) ?? fallback ?? library[0];
+      await openEntry(target);
+      toast(`Photo removed · editing ${target.project.name || "photo"}`);
+      return;
+    }
+
+    // Last photo removed: mirror the pre-library empty workspace.
     exitCropMode();
     maskMode = "off";
     maskToolSelect.value = "off";
     stage.classList.remove("masking");
-    project = null;
-    history = null;
+    if (placingCenter) setPlacingCenter(false);
     autosaveWarning = false;
     storageMode = "none";
     clearAutosave(localStorage);
     void clearStoredProject();
+    storeActiveEntryLocal(localStorage, null);
+    storeAutosaveOwner(localStorage, null);
     renderSeq += 1;
 
     view.width = 300;
@@ -2986,60 +3765,156 @@ window.addEventListener("drop", (event) => {
   event.preventDefault();
   dragDepth = 0;
   showDropzone(false);
-  const file = event.dataTransfer.files?.[0];
-  if (file) void openFile(file);
+  const files = Array.from(event.dataTransfer.files ?? []);
+  if (files.length > 0) void openFiles(files);
 });
 
-async function activateProject(next: Project, message: string): Promise<void> {
-  project = next;
-  history = new History(next);
-  exitCropMode();
-  maskMode = "off";
-  maskToolSelect.value = "off";
-  stage.classList.remove("masking");
-  if (placingCenter) setPlacingCenter(false);
-  persist();
-  syncSliders();
-  syncHslSliders();
-  syncBalanceSliders();
-  await render();
-  syncUi();
-  selectTab("adjust");
-  void refreshFilterThumbs(true);
-  toast(message);
+/** Adds a newly imported or scanned photo to the tray and opens it. */
+async function activateProject(next: Project, message?: string): Promise<void> {
+  const entry = addLibraryEntry(next);
+  await openEntry(entry, { selectAdjust: true });
+  scheduleThumbs();
+  if (message) toast(message);
 }
 
-async function openFile(file: File): Promise<void> {
-  try {
-    if (file.name.toLowerCase().endsWith(".cube")) {
-      await importLutFile(file);
-      return;
-    }
-    const isProject = file.name.toLowerCase().endsWith(".json") || file.type === "application/json";
-    let next: Project;
-    let message: string;
-    if (isProject) {
-      next = parseProject(await file.text());
-      message = `Project opened · ${next.name}`;
-    } else if (!file.type.startsWith("image/")) {
-      throw new Error("Drop an image, a .photo.json project, or a .cube LUT");
-    } else {
-      const dataUrl = await readAsDataUrl(file);
-      const img = await loadImage(dataUrl);
-      next = createProject(
-        dataUrl,
-        img.naturalWidth,
-        img.naturalHeight,
-        file.name.replace(/\.[^.]+$/, ""),
-      );
-      message = `Imported · ${next.name}`;
-    }
-    await activateProject(next, message);
-  } catch (error) {
-    status.textContent = `Could not import file: ${error instanceof Error ? error.message : String(error)}`;
-    toast("Import failed — see the status line", "warn");
-  }
+function isProjectFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith(".json") || file.type === "application/json";
 }
+
+function isLutFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith(".cube");
+}
+
+async function projectFromFile(file: File): Promise<Project> {
+  if (isProjectFile(file)) return parseProject(await file.text());
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Drop an image, a .photo.json project, or a .cube LUT");
+  }
+  const dataUrl = await readAsDataUrl(file);
+  const img = await loadImage(dataUrl);
+  return createProject(
+    dataUrl,
+    img.naturalWidth,
+    img.naturalHeight,
+    file.name.replace(/\.[^.]+$/, ""),
+  );
+}
+
+/**
+ * Handles one or many dropped or picked files. A single file keeps the
+ * original behaviour and toast wording; several images fill the Photos tray
+ * so they can be reviewed, selected and batch-pasted one by one.
+ */
+async function openFiles(files: File[], options: { keepCurrent?: boolean } = {}): Promise<void> {
+  if (batchBusy) return;
+  const list = files.filter((file) => file instanceof File);
+  if (list.length === 0) return;
+  const addOnly = options.keepCurrent === true && project !== null;
+
+  if (list.length === 1) {
+    const file = list[0];
+    try {
+      if (isLutFile(file)) {
+        await importLutFile(file);
+        return;
+      }
+      if (addOnly && library.length >= MAX_LIBRARY) {
+        toast(`Photos tray is full (${MAX_LIBRARY} photos). Remove a photo first.`, "warn");
+        return;
+      }
+      const next = await projectFromFile(file);
+      if (addOnly) {
+        // Add photos keeps the photo being edited open and appends to the tray.
+        addLibraryEntry(next);
+        syncUi();
+        scheduleThumbs();
+        toast(
+          `Added · ${next.name} (${library.length} photo${library.length === 1 ? "" : "s"} in tray)`,
+        );
+        return;
+      }
+      await activateProject(
+        next,
+        isProjectFile(file) ? `Project opened · ${next.name}` : `Imported · ${next.name}`,
+      );
+    } catch (error) {
+      status.textContent = `Could not import file: ${error instanceof Error ? error.message : String(error)}`;
+      toast("Import failed — see the status line", "warn");
+    }
+    return;
+  }
+
+  let imported = 0;
+  let lutApplied = 0;
+  let failed = 0;
+  let trayFull = false;
+  let firstOpened = false;
+  let firstName = "";
+
+  for (let i = 0; i < list.length; i += 1) {
+    const file = list[i];
+    if (isLutFile(file)) {
+      if (!project) {
+        failed += 1;
+        continue;
+      }
+      await importLutFile(file);
+      lutApplied += 1;
+      continue;
+    }
+    if (library.length >= MAX_LIBRARY) {
+      trayFull = true;
+      break;
+    }
+    status.textContent = `Importing ${i + 1} of ${list.length} · ${file.name}…`;
+    await nextPaint();
+    try {
+      const next = await projectFromFile(file);
+      if (!addOnly && !firstOpened) {
+        firstOpened = true;
+        firstName = next.name;
+        await activateProject(next);
+      } else {
+        addLibraryEntry(next);
+      }
+      imported += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+
+  if (imported === 0 && lutApplied === 0) {
+    status.textContent = trayFull
+      ? `Could not import file: the Photos tray is full (${MAX_LIBRARY} photos)`
+      : "Could not import file: no supported images were added";
+    toast(
+      trayFull
+        ? `Photos tray is full (${MAX_LIBRARY} photos). Remove a photo first.`
+        : "Import failed — see the status line",
+      "warn",
+    );
+    return;
+  }
+
+  syncUi();
+  scheduleThumbs();
+  const summary: string[] = [];
+  if (imported > 0) {
+    summary.push(
+      addOnly
+        ? `Added ${imported} photo${imported === 1 ? "" : "s"} to the tray`
+        : `Imported ${imported} photo${imported === 1 ? "" : "s"}`,
+    );
+  }
+  if (lutApplied > 0) summary.push(`${lutApplied} LUT${lutApplied === 1 ? "" : "s"} applied`);
+  if (failed > 0) summary.push(`${failed} failed`);
+  if (trayFull) summary.push(`tray full at ${MAX_LIBRARY}`);
+  toast(
+    `${summary.join(" · ")}${!addOnly && firstOpened && imported > 1 ? ` · ${firstName || "first photo"} is open` : ""}`,
+    failed > 0 || trayFull ? "warn" : "info",
+  );
+}
+
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -3185,11 +4060,13 @@ function download(blob: Blob, filename: string): void {
 /* ------------------------------------------------------- document camera */
 
 menuScanBtn.addEventListener("click", () => {
+  if (batchBusy) return;
   projectMenu.open = false;
   cameraScanBtn.click();
 });
 
 cameraScanBtn.addEventListener("click", () => {
+  if (batchBusy) return;
   openCameraScan((scan) => {
     const created = createProject(scan.dataUrl, scan.width, scan.height, scan.name);
     const message = scan.detected
@@ -3237,6 +4114,11 @@ function setTheme(choice: ThemeChoice, announce = false): void {
 
 window.addEventListener("keydown", (event) => {
   if (cameraDialog.open) return;
+  if (batchBusy) {
+    // Editing shortcuts are paused while Paste Preset walks the tray.
+    if (event.key === "Escape") event.preventDefault();
+    return;
+  }
   const mod = event.ctrlKey || event.metaKey;
   const target = event.target as HTMLElement | null;
   const typing =
@@ -3255,6 +4137,7 @@ window.addEventListener("keydown", (event) => {
       redoBtn.click();
     } else if (key === "o") {
       event.preventDefault();
+      addToTrayMode = false;
       fileInput.click();
     } else if (key === "s") {
       event.preventDefault();
@@ -3290,7 +4173,11 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
-emptyImport.addEventListener("click", () => fileInput.click());
+emptyImport.addEventListener("click", () => {
+  if (batchBusy) return;
+  addToTrayMode = false;
+  fileInput.click();
+});
 shortcutsBtn.addEventListener("click", openShortcuts);
 
 /* ------------------------------------------------------------ offline shell */
@@ -3376,28 +4263,112 @@ for (const panel of document.querySelectorAll<HTMLElement>(".panel > section")) 
 }
 setupProjectMenu();
 
-const restoredStartup = restoreProject();
-void restoredStartup.then((restored) => {
+/**
+ * Restores the Photos tray, the single-photo autosave (upgrading it into the
+ * tray on first run) and the copied preset, all from browser storage offline.
+ */
+async function restoreWorkspace(): Promise<{
+  entries: LibraryEntry[];
+  activeId: string | null;
+  source: "idb" | "local" | null;
+  preset: CopiedPreset | null;
+}> {
+  const storedActive = loadActiveEntryLocal(localStorage);
+  const owner = loadAutosaveOwner(localStorage);
+  const [storedEntries, restored, presetJson] = await Promise.all([
+    loadLibraryEntries(),
+    restoreProject(),
+    loadCopiedPresetJson(),
+  ]);
+
+  let entries: LibraryEntry[] = storedEntries.map((stored) => ({
+    id: stored.id,
+    project: stored.project,
+    selected: stored.selected,
+    order: stored.order,
+    createdAt: stored.createdAt,
+    updatedAt: stored.updatedAt,
+  }));
+  const source: "idb" | "local" | null = restored?.source ?? null;
+
   if (restored) {
-    project = restored.project;
-    storageMode = restored.source;
-    history = new History(restored.project);
-    syncSliders();
-    syncHslSliders();
-    syncBalanceSliders();
-    void render().then(() => {
-      syncUi();
-      void refreshFilterThumbs(true);
-    });
-  } else {
-    syncSliders();
-    syncHslSliders();
-    syncBalanceSliders();
-    syncUi();
+    const ownerEntry = owner ? entries.find((item) => item.id === owner) : null;
+    if (ownerEntry) {
+      const legacyStamp = Date.parse(restored.project.updatedAt) || 0;
+      const entryStamp = Date.parse(ownerEntry.project.updatedAt) || 0;
+      // localStorage can be newer than IndexedDB after a blocked write.
+      if (legacyStamp > entryStamp) {
+        ownerEntry.project = restored.project;
+        ownerEntry.updatedAt = Date.now();
+        void saveLibraryEntry(toStoredEntry(ownerEntry));
+      }
+    } else if (entries.length === 0) {
+      // Upgrade path from the single-photo autosave into one tray entry.
+      const entry = makeLibraryEntry(restored.project, true);
+      entry.order = 0;
+      entries = [entry];
+      storeAutosaveOwner(localStorage, entry.id);
+      void saveLibraryEntry(toStoredEntry(entry));
+    }
   }
-  // Lets automated checks and the shell know the restore pass has finished.
-  document.documentElement.dataset.appReady = "true";
-});
+
+  entries.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+
+  const localPreset = loadCopiedPresetLocal(localStorage);
+  const idbPreset = parseCopiedPreset(presetJson);
+  let preset: CopiedPreset | null = null;
+  if (idbPreset && localPreset) {
+    preset =
+      (Date.parse(localPreset.copiedAt) || 0) >= (Date.parse(idbPreset.copiedAt) || 0)
+        ? localPreset
+        : idbPreset;
+  } else {
+    preset = idbPreset ?? localPreset;
+  }
+  if (preset) {
+    // Keep both caches in step so an offline reload always finds the preset.
+    storeCopiedPresetLocal(localStorage, preset);
+    void saveCopiedPresetJson(serializeCopiedPreset(preset));
+  }
+
+  let activeId: string | null = null;
+  if (storedActive && entries.some((entry) => entry.id === storedActive)) activeId = storedActive;
+  if (!activeId && owner && entries.some((entry) => entry.id === owner)) activeId = owner;
+  if (!activeId && entries.length > 0) {
+    const newest = [...entries].sort(
+      (a, b) => (Date.parse(b.project.updatedAt) || 0) - (Date.parse(a.project.updatedAt) || 0),
+    )[0];
+    activeId = newest.id;
+  }
+
+  return { entries, activeId, source, preset };
+}
+
+const workspaceStartup = restoreWorkspace();
+void workspaceStartup
+  .then(async (space) => {
+    library = space.entries;
+    copiedPreset = space.preset;
+    copiedFingerprint = space.preset ? opsFingerprint(space.preset.ops) : "";
+    const entry = space.activeId ? entryById(space.activeId) : null;
+    if (entry) {
+      storageMode = space.source ?? "idb";
+      await openEntry(entry);
+    } else {
+      activeEntryId = null;
+      project = null;
+      history = null;
+      syncSliders();
+      syncHslSliders();
+      syncBalanceSliders();
+      syncUi();
+    }
+    // Lets automated checks and the shell know the restore pass has finished.
+    document.documentElement.dataset.appReady = "true";
+  })
+  .catch(() => {
+    document.documentElement.dataset.appReady = "true";
+  });
 
 void refreshModels();
 registerServiceWorker();

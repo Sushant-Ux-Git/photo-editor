@@ -31,6 +31,7 @@ npm run verify:ui      # checks the organised toolbar, menus and collapsible gro
 npm run verify:camera  # ribbon camera, capture, page crop/upscale, mobile and offline
 npm run verify:compare # before/after slider, GIF + video export, fallback, mobile and offline
 npm run verify:suggest # smart suggestions refresh, undo, slider fill and tuned enhance worker
+npm run verify:preset  # Photos tray, Copy/Paste Preset cache, batch progress bar and per-photo undo
 npm run verify:metadata # EXIF list, GPS warning, clean download, handoff, preference and offline
 npm run icons    # regenerates the original PWA icons
 ```
@@ -39,7 +40,11 @@ npm run icons    # regenerates the original PWA icons
 
 The complete, current inventory lives in [docs/features.md](docs/features.md).
 
-- Import an image — button, **drag and drop**, or the empty-state button
+- Import one image or several at once — button, **drag and drop**, or the empty-state button
+- **Photos** tray for up to 24 imported photos, with selection checkboxes, **Select all**, **Add photos**, live thumbnails, edit counts and per-photo undo
+- **Copy Preset / Paste Preset** in the **More** menu: capture the edited photo's
+  edits into an offline browser cache, then paste them one-by-one onto the
+  selected tray photos with a visible progress bar
 - **Document camera** in the toolbar: take a photo of a page (or choose one),
   auto-crop everything outside the document, straighten it, sharpen the text and
   upscale it before it opens in the editor
@@ -125,6 +130,47 @@ currently loaded, so you can see the result before committing.
 
 All recipes are plain arithmetic on top of the existing adjustment op
 (`src/core/filters.ts`); no third-party LUTs, presets or image assets are used.
+
+## Copy Preset / Paste Preset and the Photos tray
+
+Import several photos at once (picker or drag and drop) and they line up in the
+**Photos** tray below the preview. Up to 24 photos stay in the tray, each with a
+checkbox (all selected by default), a live thumbnail, its edit count and an
+**Editing** badge on the open photo. **Select all** toggles the whole tray and
+shows an indeterminate state for a partial selection; **Add photos** appends
+more without leaving the current photo. Click a thumbnail or name to switch.
+
+- Edit a photo and open **More → Copy Preset**. The active layer's edit stack
+  (adjustments, curves, HSL, balance, wheel, LUT, looks, geometry, masks,
+  wobble, distortion, enhance) is captured as a preset. The menu stays open and
+  the item becomes **Paste Preset** with an edit-count badge.
+- The preset is cached in the browser immediately: IndexedDB (`copiedPreset` →
+  `current`) plus a `localStorage` mirror (`photo-editor:copied-preset:v1`), so
+  it survives reloads and works offline. While the source photo is open, later
+  edits refresh the cached preset automatically. Editing a different photo adds
+  **Copy preset from this photo** to the menu.
+- Tick the photos to receive it (or **Select all**) and choose **More → Paste
+  Preset**. Paste applies the preset to the selected photos one at a time, with
+  a visible progress bar showing the current photo and `done / total` count —
+  no blocking spinner. Targets that already match the preset are skipped; the
+  source photo is usually skipped this way.
+- Pasting replaces only the target's active-layer edit stack, with fresh op
+  ids; each photo keeps its own pixels, dimensions, name and other layers.
+  Controls lock while the batch runs, and each pasted photo gets its own undo
+  step (switch to it and press Undo).
+- The tray, selection, active photo and cached preset restore after a reload,
+  including offline. The legacy single-photo autosave is upgraded into the tray
+  on first run, and removing the last photo keeps the original empty-workspace
+  behaviour.
+
+The pure logic lives in `src/core/batch.ts` (capture, validation, fingerprint,
+apply with fresh ids and selection summary) and is covered by
+`tests/batch.test.ts`; `verify:preset` drives the full flow in a browser,
+including an offline reload.
+
+![Copy Preset in the More menu, flipped to Paste Preset with an edit count](docs/preset-01-copy-menu.png)
+
+![Paste Preset applying edits one photo at a time with a progress bar](docs/preset-02-batch-progress.png)
 
 ## Document camera
 
@@ -219,7 +265,7 @@ page for any JPEG, PNG or WebP.
 
 ```
 public/     manifest.json, sw.js, original PWA icons
-src/core/   pure logic (adjust, balance, crop, curves, distort, enhance,
+src/core/   pure logic (adjust, balance, batch, crop, curves, distort, enhance,
             enhance-runner, exif, filters, gif, history, hsl, idb, lut, mask,
             presets, privacy, project, render, resample, scanner, suggest,
             types, wheel, wobble)
@@ -239,8 +285,8 @@ away:
 
 - On desktop the whole toolbar is **one row**: brand, **Import**, **Export…**,
   **Undo**, **Redo**, the **More** menu, then theme and help at the far right.
-- **Save project** and **Reset edits** live behind the **More** menu, so the
-  toolbar stays short.
+- **Copy Preset / Paste Preset**, **Save project** and **Reset edits** live behind
+  the **More** menu, so the toolbar stays short.
 - **Editing tools** is an always-visible 3x2 tray, not a dropdown. All six tools
   are shown at once, so changing tools takes one click and the controls below
   swap immediately. Three columns keep the tray short, leaving more room for the
@@ -267,8 +313,10 @@ away:
 - The app shell is exactly one viewport tall: the photo and status line stay
   still, and **only the tools panel scrolls** when its content is taller than the
   screen. Scrolling past the last tool cannot drag the photo off screen.
-- **More** holds Save project and Reset edits; it closes after a choice or when
-  you click elsewhere.
+- **More** holds Copy Preset / Paste Preset, Save project, Reset edits, the
+  document scanner, Before / after and the metadata cleaner; it closes after a
+  choice or when you click elsewhere, except that copying a preset keeps it open
+  so the switch to **Paste Preset** is visible.
 - **Export…** opens a dialog for format and resolution before anything is
   downloaded; Cancel leaves the image untouched.
 - The **Editing tools** tray keeps Adjust, Colour, Looks, Transform, Effects and
@@ -320,9 +368,11 @@ The app is a PWA and works after one successful load:
 - Because a new worker cannot see requests made before it took control, the page
   sends the URLs from `performance.getEntriesByType("resource")` once the worker
   is ready. It also warms the enhance worker first, so its script is cached too.
-- **IndexedDB** (`photo-editor` → `projects`) stores the current project as
-  validated JSON; `localStorage` remains a fast fallback. The status line shows
-  **autosaved** when either store has the latest edit.
+- **IndexedDB** (`photo-editor`) stores the current project as validated JSON
+  (`projects`), the multi-photo **Photos** tray (`library`) and the copied preset
+  (`copiedPreset`); `localStorage` remains a fast fallback, including the preset
+  mirror. The status line shows **autosaved** when either store has the latest
+  edit, and the tray plus copied preset restore offline.
 - The toolbar badge shows **Offline ready** while online and **Offline · cached**
   after the network drops. If service workers are unavailable the badge stays
   hidden and the rest of the editor still works.
@@ -484,3 +534,11 @@ text/stickers/collage, and licensed ONNX inference. Rendering is still CPU
   256-colour palette, so smooth gradients can band despite dithering.
 - The first video export in a tab can spend an extra two-second pass warming up
   the browser's recorder; later exports in the same tab start faster.
+- The **Photos** tray holds at most 24 photos, and **Paste Preset** processes
+  selected targets one at a time with a paint between photos (thumbnails are
+  rendered at 224 px), so a full tray takes a few seconds on purpose and editing
+  stays locked until it finishes. Presets carry edit operations only — no pixels
+  — so a crop or mask is reused in the target's own normalized coordinates and
+  may frame a different composition. The copied preset is cached in this
+  browser only and is not synced across devices; if a very large LUT makes the
+  `localStorage` mirror exceed quota, IndexedDB still keeps it.

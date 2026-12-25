@@ -4,11 +4,38 @@ import type { Project } from "./types";
 export const DB_NAME = "photo-editor";
 export const PROJECT_STORE = "projects";
 export const MODEL_STORE = "models";
+export const LIBRARY_STORE = "library";
+export const PRESET_STORE = "copiedPreset";
 
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const PROJECT_KEY = "current";
+const PRESET_KEY = "current";
 
 interface ProjectRecord {
+  key: string;
+  json: string;
+  updatedAt: number;
+}
+
+interface LibraryRecord {
+  id: string;
+  json: string;
+  selected: boolean;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredLibraryEntry {
+  id: string;
+  project: Project;
+  selected: boolean;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface PresetRecord {
   key: string;
   json: string;
   updatedAt: number;
@@ -72,6 +99,12 @@ function openDb(): Promise<IDBDatabase | null> {
       }
       if (!db.objectStoreNames.contains(MODEL_STORE)) {
         db.createObjectStore(MODEL_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(LIBRARY_STORE)) {
+        db.createObjectStore(LIBRARY_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(PRESET_STORE)) {
+        db.createObjectStore(PRESET_STORE, { keyPath: "key" });
       }
     };
     request.onsuccess = () => {
@@ -150,6 +183,111 @@ export function clearStoredProject(): Promise<boolean> {
       return false;
     }
   });
+}
+
+/* --- multi-photo workspace (Photos tray / batch paste) --- */
+
+export function saveLibraryEntry(entry: StoredLibraryEntry): Promise<boolean> {
+  return enqueue(async () => {
+    const db = await openDb();
+    if (!db) return false;
+    try {
+      const tx = db.transaction(LIBRARY_STORE, "readwrite");
+      const record: LibraryRecord = {
+        id: entry.id,
+        json: JSON.stringify(entry.project),
+        selected: entry.selected,
+        order: entry.order,
+        createdAt: entry.createdAt,
+        updatedAt: Date.now(),
+      };
+      tx.objectStore(LIBRARY_STORE).put(record);
+      await transactionDone(tx);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export async function loadLibraryEntries(): Promise<StoredLibraryEntry[]> {
+  const db = await openDb();
+  if (!db) return [];
+  try {
+    const tx = db.transaction(LIBRARY_STORE, "readonly");
+    const records = await requestResult<LibraryRecord[]>(
+      tx.objectStore(LIBRARY_STORE).getAll(),
+    );
+    const entries: StoredLibraryEntry[] = [];
+    for (const record of records) {
+      if (!record || typeof record.id !== "string" || typeof record.json !== "string") continue;
+      try {
+        entries.push({
+          id: record.id,
+          project: parseProject(record.json),
+          selected: record.selected === true,
+          order: typeof record.order === "number" ? record.order : 0,
+          createdAt: typeof record.createdAt === "number" ? record.createdAt : 0,
+          updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
+        });
+      } catch {
+        // Skip a corrupt entry instead of breaking the whole workspace.
+      }
+    }
+    entries.sort(
+      (a, b) => a.order - b.order || a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+    );
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+export function deleteLibraryEntry(id: string): Promise<boolean> {
+  return enqueue(async () => {
+    const db = await openDb();
+    if (!db) return false;
+    try {
+      const tx = db.transaction(LIBRARY_STORE, "readwrite");
+      tx.objectStore(LIBRARY_STORE).delete(id);
+      await transactionDone(tx);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/* --- copied preset cache (offline clipboard for Copy/Paste Preset) --- */
+
+export function saveCopiedPresetJson(json: string): Promise<boolean> {
+  return enqueue(async () => {
+    const db = await openDb();
+    if (!db) return false;
+    try {
+      const tx = db.transaction(PRESET_STORE, "readwrite");
+      const record: PresetRecord = { key: PRESET_KEY, json, updatedAt: Date.now() };
+      tx.objectStore(PRESET_STORE).put(record);
+      await transactionDone(tx);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export async function loadCopiedPresetJson(): Promise<string | null> {
+  const db = await openDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction(PRESET_STORE, "readonly");
+    const record = await requestResult<PresetRecord | undefined>(
+      tx.objectStore(PRESET_STORE).get(PRESET_KEY),
+    );
+    return record && typeof record.json === "string" ? record.json : null;
+  } catch {
+    return null;
+  }
 }
 
 /* --- model cache (for licensed ONNX models added later) --- */

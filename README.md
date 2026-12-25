@@ -12,6 +12,7 @@ under the MIT licence.
 - **Live demo:** https://photo-editor-m3.pages.dev
 - **Source:** https://github.com/Sushant-Ux-Git/photo-editor
 - **Releases:** https://github.com/Sushant-Ux-Git/photo-editor/releases
+- **Latest release:** [v0.3.0](https://github.com/Sushant-Ux-Git/photo-editor/releases/tag/v0.3.0) — 25 December 2026
 
 ## Run
 
@@ -35,6 +36,22 @@ npm run verify:preset  # Photos tray, Copy/Paste Preset cache, batch progress ba
 npm run verify:metadata # EXIF list, GPS warning, clean download, handoff, preference and offline
 npm run icons    # regenerates the original PWA icons
 ```
+
+## Release highlights (v0.3.0)
+
+- **Copy Preset / Paste Preset** with a multi-photo **Photos** tray (up to 24
+  photos): cache the open photo's edits in the browser for offline use, select
+  targets with **Select all**, and paste one photo at a time with a progress bar
+  and per-photo undo.
+- **Smart suggestions** at the top of Adjust: model-free, on-device analysis
+  offers up to four one-tap fixes and a tuned **Smart enhance**.
+- **On-image Before / after divider** with mouse, touch and keyboard control;
+  GIF/video animation export stays available in a collapsed panel.
+- **Three-position theme slider** (dark / system / light) with keyboard support,
+  plus smoother filled tool sliders that preview live while dragging.
+- Service worker cache `v18`, 114 unit tests and 11 browser verifiers.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release notes.
 
 ## M1 scope (implemented)
 
